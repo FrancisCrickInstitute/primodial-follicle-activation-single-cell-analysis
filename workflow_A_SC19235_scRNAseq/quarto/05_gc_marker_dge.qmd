@@ -1,0 +1,38 @@
+---
+title: "05 · Gc_1–Gc_4 marker genes (Supp Fig 1C)"
+---
+
+As run in August 2023 (GC-subset marker report, glmGamPoi): within the Gc_1–Gc_4 cells, each cluster is compared
+with the other three. Genes with |logFC| > 2 SD and padj < 0.05 are ranked by average expression × logFC; the top 10
+per cluster form the Supp Fig 1C heatmap.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs("recompute", with_counts = TRUE)
+```
+
+```{r dge}
+# As run: cell-level test (each cell is its own replicate), no sample-level pseudobulk.
+# As run: the Supp Fig 1C heatmap rows are these DGE marker genes (top 10 per Gc cluster).
+lt <- gc_marker_dge(inp$counts, inp$data, inp$meta)
+write.table(lt, file.path(WORK_DIR, "05_gc_marker_long_table.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+top <- top_marker_list(lt, 10); top
+```
+
+```{r compare}
+if (file.exists(ORIGINAL_MARKER_TABLE)) {
+  sv <- as.data.frame(readxl::read_excel(ORIGINAL_MARKER_TABLE))
+  top_sv <- top_marker_list(sv, 10)
+  cmp <- do.call(rbind, lapply(GC_MARKER_CLUSTERS, function(cl) {
+    a <- lt[lt$clusterName == cl, ]; b <- sv[sv$clusterName == cl, ]; g <- intersect(a$gene, b$gene)
+    data.frame(cluster = cl, markers_recompute = nrow(a), markers_saved = nrow(b), overlap = length(g),
+               top10_overlap = length(intersect(top[[cl]], top_sv[[cl]])),
+               pearson_logFC = cor(a$logFC[match(g, a$gene)], b$logFC[match(g, b$gene)]),
+               max_abs_d_logFC = max(abs(a$logFC[match(g, a$gene)] - b$logFC[match(g, b$gene)])),
+               max_abs_d_avg_intensity = max(abs(a$avg_intensity[match(g, a$gene)] - b$avg_intensity[match(g, b$gene)])))
+  }))
+  print(cmp)
+  dir.create(file.path(WORK_DIR, "compare"), showWarnings = FALSE)
+  write.table(cmp, file.path(WORK_DIR, "compare", "05_marker_comparison.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+}
+```

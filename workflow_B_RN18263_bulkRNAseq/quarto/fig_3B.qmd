@@ -1,0 +1,40 @@
+---
+title: "Fig 3B · Volcano, E18.5 Cdkn1b-/- (p27-/-) vs WT ovarian cells"
+---
+
+Originally generated with R 4.0.3 and DESeq2 1.30.1 (bioLOGIC report 352B, 2022-10-10,
+`html_local/report_figures/p27NULL_E185OC_vs_WT_E185OC.Volcano.plot.B11.DGE.V20221010.pdf`).
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_3B.qmd`.
+PDFs (and PNGs for checking) are written to `OUT_DIR` (default `output/figures/`).
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+df <- load_e185_de(REPRODUCE_PATH)
+cat("path:", REPRODUCE_PATH, " genes:", nrow(df), "\n")
+table(df$status)   # text: 896 up, 520 down (padj < 0.05) = rows of the as-run table
+table(unique_genes(df)$status)   # unique genes (4 DEGs have two rows, one per human orthologue)
+df[df$gene == "Tnni3", c("gene", "logFC", "padj")]   # text: logFC 1.70, padj 1.06E-38
+```
+
+```{r plots}
+# As run: y axis is -log10(padj) (column 'lg10p').
+# As run: red/blue = padj < 0.05 AND |logFC| > 2 x SD(logFC) (dashed lines, ~0.61 here);
+#         the DEG counts (896/520) use padj < 0.05 without a fold-change cut.
+# As run: labels = 5 largest and 5 smallest logFC (not the most significant genes).
+vd <- prep_volcano_data(df, sd_cut = SD_CUT, n_label = N_LABEL)
+cat("dashed lines at +-", round(attr(vd, "lfc_sel"), 3), "; colours:", paste(names(table(vd$color)), table(vd$color)), "\n")
+cat("labels:", paste(vd$label[vd$label != ""], collapse = ", "), "\n")
+xl <- expression(logFC ~ p27^"-/-" ~ vs. ~ WT ~ E18.5)
+yl <- expression(lg10p ~ p27^"-/-" ~ vs. ~ WT ~ E18.5)
+p_v <- plot_volcano_asrun(vd, xlab = xl, ylab = yl, seed = RANDOM_SEED)
+p_m <- plot_ma_asrun(df, xlab = "lg2BaseMean p27-/- vs. WT E18.5", ylab = xl, sd_cut = SD_CUT,
+                     n_label = N_LABEL, seed = RANDOM_SEED)
+tag <- if (REPRODUCE_PATH == "recompute") "recompute" else "saved"
+save_fig(p_v, file.path(OUT_DIR, paste0("Fig3B_volcano_p27KO_vs_WT_E18.5.", tag, ".pdf")))
+save_fig(p_m, file.path(OUT_DIR, paste0("Fig3B_companion_MA_p27KO_vs_WT_E18.5.", tag, ".pdf")))
+p_v
+```
+
+The published panel has hand-edited axis titles (`p27-/-` instead of `p27NULL E185OC`) and no title; this script
+draws those titles directly.

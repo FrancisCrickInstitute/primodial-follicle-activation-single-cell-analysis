@@ -1,0 +1,30 @@
+---
+title: "Numbers quoted in the text"
+---
+
+Cells per timepoint (CellRanger and after QC) and the fraction of oocyte-cluster cells expressing Tnni3.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_text_numbers.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+des <- read_design()
+```
+
+```{r numbers}
+md <- inp$meta
+cr <- sapply(des$samples$limsID, function(l) {
+  f <- file.path(CELLRANGER_DIR, l, "outs/metrics_summary.csv")
+  if (file.exists(f)) as.numeric(gsub(",", "", utils::read.csv(f, check.names = FALSE)[["Estimated Number of Cells"]])) else NA
+})
+tab <- data.frame(item = c(paste0("cellranger_estimated_cells_", des$samples$sampleName), "cellranger_estimated_cells_total",
+                           paste0("cells_after_qc_", des$samples$sampleName), "cells_after_qc_total",
+                           "Tnni3_expressing_cells_Oo_1", "Oo_1_cells", "Tnni3_percent_Oo_1"),
+                  value = c(cr, sum(cr), as.vector(table(md$sampleName)[des$samples$sampleName]), nrow(md),
+                            sum(inp$data["Tnni3", md$cellID[md$clusterName == "Oo_1"]] > 0), sum(md$clusterName == "Oo_1"),
+                            100 * mean(inp$data["Tnni3", md$cellID[md$clusterName == "Oo_1"]] > 0)))
+tab
+write.table(tab, file.path(OUT_DIR, "text_numbers.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+```

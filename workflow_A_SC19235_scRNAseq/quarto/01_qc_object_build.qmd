@@ -1,0 +1,38 @@
+---
+title: "01 · Per-sample objects: QC filters, normalisation, cell-cycle scores"
+---
+
+As run on 2021-10-12 (R 3.6.0, Seurat 3.1.5, `biologicToolsSC::createNormSampleList`, commit b42c659).
+For each library: cells with > 1,500 and < 10,000 detected genes and < 20 % mitochondrial reads are kept,
+data are log-normalised, 2,000 variable genes (vst) are selected and S/G2M scores are added.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+des <- read_design()
+s_genes   <- des$cc$gene[des$cc$phase == "S"]
+g2m_genes <- des$cc$gene[des$cc$phase == "G2M"]
+```
+
+```{r build}
+# As run: cells kept with > 1,500 and < 10,000 detected genes and < 20 % mitochondrial reads.
+# As run: libraries are processed in the design order PD7, PD4, E185; merged cell names end in _1, _2, _3.
+# As run: DoubletFinder calls were added as annotation only (1,488 "Doublet" cells are kept in the object).
+sample_list <- list(); qc <- data.frame()
+for (i in seq_len(nrow(des$samples))) {
+  s <- des$samples[i, ]
+  m <- read_10x_sample(file.path(CELLRANGER_DIR, s$limsID, "outs/filtered_feature_bc_matrix"))
+  x <- build_sample_object(m, s$sampleName, s$min_features, s$max_features, s$mt_cutoff_percent,
+                           n_top = N_TOP_GENES, s_genes = s_genes, g2m_genes = g2m_genes)
+  x <- Seurat::RenameCells(x, new.names = paste0(colnames(x), s$cell_suffix))
+  sample_list[[s$sampleName]] <- x
+  qc <- rbind(qc, data.frame(sampleName = s$sampleName, limsID = s$limsID,
+                             cells_cellranger = ncol(m),
+                             cells_ge_min_features = sum(Matrix::colSums(m > 0) >= s$min_features),
+                             cells_after_qc = ncol(x)))
+}
+qc <- rbind(qc, data.frame(sampleName = "total", limsID = "", cells_cellranger = sum(qc$cells_cellranger),
+                           cells_ge_min_features = sum(qc$cells_ge_min_features), cells_after_qc = sum(qc$cells_after_qc)))
+qc
+write.table(qc, file.path(WORK_DIR, "01_qc_cell_counts.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+saveRDS(sample_list, file.path(WORK_DIR, "01_sample_list.rds"))
+```

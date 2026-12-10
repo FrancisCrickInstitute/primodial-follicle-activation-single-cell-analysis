@@ -1,0 +1,37 @@
+---
+title: "Supp Fig 2A · TPM of Tnni3, Slfn9, Cdc20, Hsd17b1 in E18.5 WT and p27-/- ovaries"
+---
+
+No plotting script for this panel exists in the project folders; the published bars look like GraphPad Prism output,
+drawn from the RSEM TPM values. This script redraws them (mean ± SD, points = the 4 samples per group).
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+samples <- read.delim(SAMPLES_TSV, stringsAsFactors = FALSE, colClasses = "character")
+e185 <- samples[samples$comp_2 != "", ]
+genes_show <- c("Tnni3", "Slfn9", "Cdc20", "Hsd17b1")
+if (REPRODUCE_PATH == "recompute") {
+  tpm <- as.matrix(read.delim(file.path(WORK_DIR, "01_rsem_tpm.tsv"), row.names = 1, check.names = FALSE))
+} else {
+  # As run: TPM table loaded into the 352B analysis (from the 352A database table, values rounded to 0.1)
+  tpm <- as.matrix(read.delim(TPM_TABLE, row.names = 1, check.names = FALSE))
+}
+gt <- read_gene_table(GENE_TABLE_R89)
+ids <- gt$ENSMUSG[match(genes_show, gt$mgi_symbol)]
+long <- do.call(rbind, lapply(seq_along(ids), function(i)
+  data.frame(gene = genes_show[i], sample_id = e185$sample_id, group = e185$sample_group,
+             tpm = as.numeric(tpm[ids[i], e185$sample_id]))))
+stats <- aggregate(tpm ~ gene + group, long, function(v) round(c(mean = mean(v), sd = sd(v)), 2))
+stats
+```
+
+```{r plots}
+library(patchwork)
+ps <- lapply(genes_show, function(g) plot_tpm_bars(long, g, c("WT_E185OC", "p27NULL_E185OC"),
+                                                  c("WT E18.5 ovary", "p27-/- E18.5 ovary")))
+p <- wrap_plots(ps, ncol = 1)
+tag <- if (REPRODUCE_PATH == "recompute") "recompute" else "saved"
+save_fig(p, file.path(OUT_DIR, paste0("SuppFig2A_TPM_barplots_E18.5.", tag, ".pdf")), width = 2.2, height = 10)
+write.table(long, file.path(OUT_DIR, paste0("SuppFig2A_TPM_values.", tag, ".tsv")), sep = "\t", quote = FALSE, row.names = FALSE)
+p
+```

@@ -1,0 +1,23 @@
+---
+title: "Fig 1A · UMAP of the 18 expert-annotated clusters, split by timepoint"
+---
+
+Originally exported from the interactive single-cell viewer of the project (coloured by `clusterName`, split by `sampleName`). The title boxes (E18.5 / PND4 / PND7) and the ovary drawings were added by hand.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_1A.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()   # saved_intermediate: original object; recompute: WORK_DIR/03_annotated.rds
+df <- data.frame(inp$meta[, c("cellID", "sampleName", "clusterName", "clusterColor")], inp$umap)
+cols <- tapply(df$clusterColor, df$clusterName, `[`, 1)
+```
+
+```{r plot}
+# As run: cluster colours and names come from the expert annotation of October 2021 (design/clusters.tsv).
+p <- plot_umap_clusters_by_sample(df, cols, sample_order = c("E185", "PD4", "PD7"),
+                                  sample_labels = c("E18.5", "PND4", "PND7"))
+save_fig(p, file.path(OUT_DIR, "Fig1A_umap_clusters_by_timepoint.pdf"), width = 18, height = 6)
+p
+```

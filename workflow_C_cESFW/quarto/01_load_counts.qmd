@@ -1,0 +1,153 @@
+---
+title: "01 · Load CellRanger counts for the analysed cells"
+jupyter: pfa_cesfw_venv_310
+---
+
+Reads the three filtered CellRanger matrices (CellRanger 3.0.2, `mm10-3.0.0_GFP-tdT`; see `00_cellranger/`) and keeps the
+19,717 cells analysed in the conventional workflow (Fig 1A). Genes detected in more than 30 cells are kept, as in the
+published cESFW workflow. Expert labels (Ep_1, Gc_1-Gc_5, ...) are imported per cell from the original object; they are never re-derived.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/01_load_counts.qmd`
+(or execute the same code as `notebooks/01_load_counts.ipynb`). PDFs are written to `OUT_DIR` (default `output/figures/`).
+
+```{python}
+# ── Active environment check ──────────────────────────────────────────────────
+import sys, os
+
+kernel_path = sys.executable
+print(f'Active Python interpreter: {kernel_path}')
+print()
+print('>>> Please verify that this matches the kernel selected in your')
+print('    Jupyter session (Kernel → Change Kernel…).')
+print()
+if 'envs' not in kernel_path and 'venv' not in kernel_path:
+    print('WARNING: You appear to be running in the base environment.')
+    print('         Activate your project venv/conda env and restart the kernel.')
+else:
+    print('OK: Running inside a virtual/conda environment.')
+```
+
+```{python}
+import os
+import sys
+import ctypes
+
+# This workflow is python only; R (rpy2) is optional and only used if you add %%R cells.
+# 1. Force environment paths to point to your container's custom R 4.5.0
+os.environ['R_HOME'] = '/usr/local/lib/R'
+os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib/R/lib:' + os.environ.get('LD_LIBRARY_PATH', '')
+
+# 2. Force-load the container's libR.so into global memory scope
+libR_path = "/usr/local/lib/R/lib/libR.so"
+HAVE_R = False
+try:
+    ctypes.CDLL(libR_path, mode=ctypes.RTLD_GLOBAL)
+    # 3. Low-level rpy2 initialization and 4. the %%R extension
+    import rpy2.rinterface
+    try:
+        rpy2.rinterface.initr()
+    except Exception:
+        pass
+    get_ipython().run_line_magic('load_ext', 'rpy2.ipython')
+    HAVE_R = True
+    print("Container libR.so pre-loaded; rpy2 %%R magic available.")
+except Exception as e:
+    print(f"rpy2/libR not available (not needed for this workflow): {e}")
+```
+
+```{python}
+# ── Parameters ────────────────────────────────────────────────────────────────
+# This notebook lives in <workflow>/notebooks/ (or quarto/). All code runs from the workflow folder,
+# where config.py, py/functions.py and design/ are.
+import os
+if os.path.basename(os.getcwd()) in ('notebooks', 'quarto'):
+    os.chdir('..')
+# Paths/switches read by config.py (via os.environ). Override here before running.
+# Inputs are the original data (read-only, paths in config.py); outputs never go into the input folders.
+os.environ.setdefault('OUT_DIR',  'output/figures/')        # figure PDFs
+os.environ.setdefault('WORK_DIR', 'output/work/')           # intermediate objects/tables
+# 'saved_intermediate' = redraw the published panel from the original saved embedding / Dataset S5
+# 'recompute'          = use the outputs of the numbered analysis steps in WORK_DIR
+os.environ.setdefault('REPRODUCE_PATH', 'saved_intermediate')
+os.environ.setdefault('REPRO_MODE',     os.environ['REPRODUCE_PATH'])
+os.environ.setdefault('TQDM_MININTERVAL', '60')              # keep cESFW progress bars short
+os.makedirs(os.environ['OUT_DIR'],  exist_ok=True)
+os.makedirs(os.environ['WORK_DIR'], exist_ok=True)
+print('Working directory:', os.getcwd())   # must be the workflow folder (workflow_C_cESFW/)
+```
+
+## 0 · Environment record (python; renv only if R is used)
+
+```{python}
+# Python packages come from the project venv (env/requirements_python.txt); record the versions used.
+import importlib, platform
+print('python', platform.python_version())
+for m in ['numpy', 'pandas', 'scipy', 'sklearn', 'umap', 'matplotlib', 'multiprocess', 'p_tqdm']:
+    try:
+        print(f'{m:12s}', importlib.import_module(m).__version__)
+    except Exception as e:
+        print(f'{m:12s} not available ({e})')
+try:
+    import cESFW; print('cESFW        installed from github.com/aradley/cESFW @ 2a0efa6 (no version string)')
+except Exception as e:
+    print('cESFW not available', e)
+if HAVE_R:   # renv: restore an R library only if a renv.lock is present (not needed here)
+    get_ipython().run_cell_magic('R', '', "if (file.exists('renv.lock')) renv::restore(lockfile = 'renv.lock', prompt = FALSE) else cat('No renv.lock - R not used by this workflow')")
+```
+
+```{python}
+import sys, os, time, json
+sys.path.insert(0, '.'); sys.path.insert(0, 'py')
+import numpy as np, pandas as pd, scipy.sparse as sp
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+plt.rcParams.update({'pdf.fonttype': 42, 'font.size': 8})
+import config as cfg
+import functions as fx
+WORK, OUT = cfg.WORK_DIR, cfg.OUT_DIR
+print('REPRODUCE_PATH =', cfg.REPRODUCE_PATH, '| WORK_DIR =', WORK, '| OUT_DIR =', OUT)
+```
+
+```{python}
+samples = pd.read_csv(cfg.SAMPLES_TSV, sep='\t')
+meta = fx.read_cell_metadata(cfg)          # 19,717 cells: AR embedding, AR clusters, timepoint, expert label
+print(meta.shape); print(meta['timepoint'].value_counts().to_dict())
+```
+
+As run: the published script reads `Figure1_Analysed_Metadata.csv` and keeps **all** cells in it. That file is the
+19,717-cell table saved as `Gunes_Stefan_Subset_AR_Metadata.csv`: the cESFW run used every analysed cell of all cell types, not only the Ep_1 and Gc_1-Gc_5 clusters.
+Step 02 checks this. The 19,717 cells give exactly the 17,328 genes ranked in Dataset S5.
+
+```{python}
+t0 = time.time()
+X, barcodes, genes = fx.read_cellranger(cfg.CELLRANGER_DIR, samples)
+print('CellRanger cells x genes (duplicated symbols dropped):', X.shape, f'{time.time()-t0:.0f}s')
+idx = barcodes.get_indexer(meta.index)
+print('analysed cells found in CellRanger output:', (idx >= 0).sum(), 'of', len(meta))
+assert (idx >= 0).all()
+X = X[idx]
+n_cells = np.asarray((X > 0).sum(axis=0)).ravel()
+keep = n_cells > cfg.MIN_CELLS_PER_GENE
+X, genes = X[:, keep], genes[keep]
+print('genes detected in >', cfg.MIN_CELLS_PER_GENE, 'cells:', X.shape[1])
+```
+
+```{python}
+sub = meta['in_ar_subset']
+print('AR subset (Fig 1C cells):', int(sub.sum()))
+print('expert Ep_1 + Gc_1-5 cells:', int(meta['expert_label'].isin(fx.LABELS).sum()))
+print(pd.crosstab(meta['expert_label'], sub).loc[lambda d: d[True] > 0])
+# As run: the 8,115-cell subset was selected by A. Radley's Louvain clusters on the cESFW embedding
+# (clusters 3,5,7,8,10,11,13,14,16,18,22,23), not by the expert labels.
+print('AR clusters in subset:', sorted(meta.loc[sub, 'ar_cluster'].unique()))
+```
+
+```{python}
+sp.save_npz(os.path.join(WORK, '01_counts.npz'), X.tocsr())
+pd.Series(genes, name='gene').to_csv(os.path.join(WORK, '01_genes.tsv'), sep='\t', index=False)
+meta.to_csv(os.path.join(WORK, '01_cells.tsv'), sep='\t', index=False)
+json.dump({'n_cells': int(X.shape[0]), 'n_genes_gt30cells': int(X.shape[1]), 'n_ar_subset': int(sub.sum()),
+           'n_expert_EpGc': int(meta['expert_label'].isin(fx.LABELS).sum())},
+          open(os.path.join(WORK, '01_summary.json'), 'w'), indent=1)
+```

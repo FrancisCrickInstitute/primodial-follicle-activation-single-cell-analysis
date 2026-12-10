@@ -1,0 +1,27 @@
+# Python packages for workflow_C_cESFW (cESFW feature selection, UMAP, k-means, ES ranking, figures).
+# Install into a venv created INSIDE the r450.python310.ubuntu.22.04 image, so it uses the image's python 3.10
+# (jupyter, nbconvert, ipykernel and rpy2 come from the image via --system-site-packages):
+#   python3.10 -m venv --system-site-packages <VENV>
+#   source <VENV>/bin/activate
+#   pip install --no-deps "cESFW @ git+https://github.com/aradley/cESFW.git@2a0efa63413ea096a197f7212ae4eae752c9a38b"
+#   pip install -r env/requirements_python.txt
+#   python -m ipykernel install --prefix <VENV> --name pfa_cesfw_venv_310
+# cESFW has no release; commit 2a0efa63413ea096a197f7212ae4eae752c9a38b (2024-08-13) is the version validated here.
+# Its setup.py pins numpy 1.23.5 / pandas 1.5.3 / scipy 1.10.1; we install it with --no-deps and use the stack below,
+# with which the validation runs in docs/validation/validation_workflow_C_cESFW.md were made.
+# Script used for the validation runs: workflow_C_cESFW/env_setup/setup_venv.sh
+numpy==1.26.4
+pandas==2.2.3
+scipy==1.13.1
+scikit-learn==1.5.2
+umap-learn==0.5.7
+numba==0.60.0
+llvmlite==0.43.0
+pynndescent==0.5.13
+matplotlib==3.9.4
+h5py==3.12.1
+multiprocess==0.70.14
+p_tqdm==1.4.0
+tqdm==4.70.1
+pypdfium2==4.30.0
+plotly==5.18.0    # imported by A. Radley's script (workflow_C_cESFW/arthur_radley/)

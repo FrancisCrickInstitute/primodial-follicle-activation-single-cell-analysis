@@ -1,0 +1,14 @@
+# data, objects and rendered output never go into the repo
+*.rds
+*.Rds
+*.Robj
+*.RData
+*.h5ad
+*.h5
+*.loom
+*.sif
+output/
+_book/
+_freeze/
+.quarto/
+.ipynb_checkpoints/

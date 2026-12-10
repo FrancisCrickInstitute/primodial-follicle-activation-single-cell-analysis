@@ -1,0 +1,8 @@
+# Workflow B: RN18263 bulk RNA-seq (E18.5 Cdkn1b-/- vs WT ovaries) {.unnumbered}
+
+This folder contains the minimal code from the RSEM output to the published panels Fig 3B and Supp Fig 2A, and the
+E18.5 differential-expression table used for the 'p27-/- FC' column of Fig 3C.
+See `README_workflow.md` for the step graph, inputs/outputs, the panel table and the parameters as run.
+
+The figure chapters default to `REPRODUCE_PATH=saved_intermediate`, which redraws each panel from the original saved tables (read-only).
+Set `REPRODUCE_PATH=recompute` after running chapters 01–02.

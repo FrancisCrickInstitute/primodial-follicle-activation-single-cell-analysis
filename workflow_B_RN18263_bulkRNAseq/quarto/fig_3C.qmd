@@ -1,0 +1,39 @@
+---
+title: "Fig 3C · Bulk E18.5 Cdkn1b-/- DEGs on single-cell granulosa clusters"
+---
+
+Fig 3C combines the two datasets: rows are the bulk RNA-seq DEGs of E18.5 Cdkn1b-/- vs WT ovaries (this
+workflow), columns the single-cell Gc_1-Gc_4 clusters per timepoint (workflow A). Originally generated in 2026
+with R 4.0.3 / Seurat 4.0.5 and ComplexHeatmap.
+
+Inputs: the E18.5 DE table of this workflow (saved table or step 02, depending on `REPRODUCE_PATH`) and
+`SC_FIG3C_TABLE`, written by `workflow_A_SC19235_scRNAseq/quarto/fig_3C_sc_values.qmd` (run that first).
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate SC_FIG3C_TABLE=/path/to/Fig3C_scRNA_Gc1-4_by_timepoint_average_expression.tsv quarto render quarto/fig_3C.qmd`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+df  <- load_e185_de(REPRODUCE_PATH)
+sel <- select_fig3c_genes(df, n_up = 25, lfc_down = -1, padj_cut = PADJ_CUT)
+sc  <- utils::read.delim(SC_FIG3C_TABLE, check.names = FALSE, stringsAsFactors = FALSE)
+clusters <- utils::read.delim(SC_CLUSTERS_TSV, stringsAsFactors = FALSE)
+```
+
+```{r heatmap}
+# As run: genes are selected with padj < 0.05 and |logFC| > 1; the down block holds all
+# 23 such genes, of which 18 are shown: Gm12366, Gm42576, Gm37376 and Slc2a4rg-ps are not in the single-cell gene
+# set and Hist2h2aa2 has zero expression in all Gc_1-Gc_4 cells (row mean 0).
+res <- plot_fig3c_heatmap(sel, sc, clusters)
+cat("rows shown:", nrow(res$matrix), "| up:", sum(sel$block == "up" & sel$gene %in% rownames(res$matrix)),
+    "| down:", sum(sel$block == "down" & sel$gene %in% rownames(res$matrix)), "\n")
+cat("not shown:", paste(res$dropped, collapse = ", "), "\n")
+fn <- file.path(OUT_DIR, "Fig3C_heatmap_bulk_DEGs_on_scRNA_Gc1-4.pdf")
+pdf(fn, width = 5, height = 7); ComplexHeatmap::draw(res$ht, merge_legend = TRUE); invisible(dev.off())
+png(sub("\\.pdf$", ".png", fn), width = 5, height = 7, units = "in", res = 200)
+ComplexHeatmap::draw(res$ht, merge_legend = TRUE); invisible(dev.off())
+write.table(data.frame(gene = rownames(res$matrix), res$matrix, check.names = FALSE),
+            file.path(OUT_DIR, "Fig3C_heatmap_values.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+ComplexHeatmap::draw(res$ht, merge_legend = TRUE)
+```
+
+The published panel was assembled by hand from this heatmap (column header boxes, 'p27-/- FC' label position).

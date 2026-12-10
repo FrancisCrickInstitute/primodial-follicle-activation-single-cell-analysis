@@ -1,0 +1,39 @@
+---
+title: "01 · Import RSEM gene results (counts and TPM)"
+---
+
+Start point: the RSEM 1.3.0 output as run in 2020 (`RSEM_DIR/<sample>.genes.results`, see `00_alignment/`).
+All 22 libraries of the combined run are imported; only the 8 E18.5 libraries are used for the paper.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+samples <- read.delim(SAMPLES_TSV, stringsAsFactors = FALSE, colClasses = "character")
+table(samples$sample_group)
+```
+
+```{r import}
+counts <- read_rsem_genes(RSEM_DIR, samples$sample_id, "expected_count")
+tpm    <- read_rsem_genes(RSEM_DIR, samples$sample_id, "TPM")
+dim(counts)
+```
+
+```{r check-against-saved}
+# The 352B analysis used rsem-generate-data-matrix output rounded with round() (Part_0_prepare_input_files.Rmd).
+saved <- read.delim(COUNT_TABLE, row.names = 1, check.names = FALSE)
+common <- intersect(rownames(saved), rownames(counts))
+cat("genes RSEM:", nrow(counts), " genes saved count table:", nrow(saved), " common:", length(common), "\n")
+cat("max |round(expected_count) - saved count|:",
+    max(abs(round(counts[common, colnames(saved)]) - as.matrix(saved[common, ]))), "\n")
+saved_tpm <- read.delim(TPM_TABLE, row.names = 1, check.names = FALSE)
+g <- intersect(rownames(saved_tpm), rownames(tpm))
+cat("genes in saved TPM table:", nrow(saved_tpm), " max |TPM - saved TPM|:",
+    max(abs(tpm[g, colnames(saved_tpm)] - as.matrix(saved_tpm[g, ]))), "\n")
+# As run: the saved TPM table came from the 352A database table (16,137 genes, values rounded to 0.1).
+```
+
+```{r write}
+write.table(data.frame(gene_id = rownames(counts), counts, check.names = FALSE),
+            file.path(WORK_DIR, "01_rsem_expected_counts.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(data.frame(gene_id = rownames(tpm), tpm, check.names = FALSE),
+            file.path(WORK_DIR, "01_rsem_tpm.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+```

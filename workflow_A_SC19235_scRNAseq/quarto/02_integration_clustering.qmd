@@ -1,0 +1,34 @@
+---
+title: "02 · CCA integration, PCA, UMAP, clustering"
+---
+
+As run on 2021-10-12 (Seurat 3.1.5, uwot 0.1.10). Parameters are read from the command log of the saved object.
+All later analyses and the published panels use this embedding and these clusters.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+des <- read_design()
+s_genes   <- des$cc$gene[des$cc$phase == "S"]
+g2m_genes <- des$cc$gene[des$cc$phase == "G2M"]
+sample_list <- readRDS(file.path(WORK_DIR, "01_sample_list.rds"))
+```
+
+```{r integrate}
+# As run: fewer than 10 samples, so CCA anchors on log-normalised data (2,000 anchor genes, dims 1:30,
+#   k.filter 200, exact neighbours); IntegrateData with k.weight 100 (Seurat default).
+# As run: 30 PCs for PCA, UMAP and neighbours. No variables regressed.
+# As run: after integration the cell-cycle scores were recomputed on the merged RNA assay; this "Phase"
+#   is the one stored in the object (the per-sample phase is kept as Phase_per_sample).
+set.seed(RANDOM_SEED)
+# As run: integration weights are computed with the Seurat 3.1.5 method (INTEGRATION_WEIGHTS = "seurat3"),
+#   and the integration genes are used in the order stored in the original object (FEATURE_ORDER_TXT); see README_workflow.md.
+feature_order <- if (nzchar(FEATURE_ORDER_TXT) && file.exists(FEATURE_ORDER_TXT)) readLines(FEATURE_ORDER_TXT) else NULL
+res <- integrate_as_run(sample_list, s_genes, g2m_genes, sample_tree = SAMPLE_TREE_MAIN, feature_order = feature_order)
+OsC <- res$object
+an <- res$anchors@anchors
+print(table(dataset1 = an$dataset1, dataset2 = an$dataset2))
+OsC$integrated_snn_res_0_3 <- OsC$integrated_snn_res.0.3
+table(OsC$integrated_snn_res_0_3)
+writeLines(res$anchors@anchor.features, file.path(WORK_DIR, "02_anchor_features.txt"))
+saveRDS(OsC, file.path(WORK_DIR, "02_integrated.rds"))
+```

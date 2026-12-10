@@ -1,0 +1,31 @@
+project:
+  type: book
+  output-dir: output/_book      # rendered HTML stays in the untracked output/ folder
+
+book:
+  title: "Pregranulosa cell activation scRNA-seq: workflow C (cESFW, Fig 1C-1E)"
+  chapters:
+    - index.qmd
+    - part: "Data analysis (recompute path)"
+      chapters:
+        - 01_load_counts.qmd
+        - 02_cesfw_ess_eps.qmd
+        - 03_feature_weighting.qmd
+        - 04_cell_umap.qmd
+        - 05_kmeans_labels.qmd
+        - 06_es_ranking.qmd
+    - part: "Figures"
+      chapters:
+        - fig_1C.qmd
+        - fig_1D.qmd
+        - fig_1E.qmd
+
+execute:
+  echo: true
+  warning: false
+  freeze: false
+
+format:
+  html:
+    code-fold: false
+    toc: true

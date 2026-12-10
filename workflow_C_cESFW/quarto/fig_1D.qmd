@@ -1,0 +1,140 @@
+---
+title: "Fig 1D · Top 10 ES genes per cluster (heatmap)"
+jupyter: pfa_cesfw_venv_310
+---
+
+Rows: the 10 top-ranked ES genes of Gc_1, Gc_2, Gc_3 and Gc_4. **saved_intermediate** takes them from Dataset S5 (ranks 0-9; the Fig 1D rows
+are exactly these 40 genes). **recompute** takes them from step 06 (k-means labelling on the recomputed embedding).
+Columns: label x timepoint, mean log2(count + 1) of the Fig 1C cells, z-scored per gene across the 12 columns.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_1D.qmd`
+(or execute the same code as `notebooks/fig_1D.ipynb`). PDFs are written to `OUT_DIR` (default `output/figures/`).
+
+```{python}
+# ── Active environment check ──────────────────────────────────────────────────
+import sys, os
+
+kernel_path = sys.executable
+print(f'Active Python interpreter: {kernel_path}')
+print()
+print('>>> Please verify that this matches the kernel selected in your')
+print('    Jupyter session (Kernel → Change Kernel…).')
+print()
+if 'envs' not in kernel_path and 'venv' not in kernel_path:
+    print('WARNING: You appear to be running in the base environment.')
+    print('         Activate your project venv/conda env and restart the kernel.')
+else:
+    print('OK: Running inside a virtual/conda environment.')
+```
+
+```{python}
+import os
+import sys
+import ctypes
+
+# This workflow is python only; R (rpy2) is optional and only used if you add %%R cells.
+# 1. Force environment paths to point to your container's custom R 4.5.0
+os.environ['R_HOME'] = '/usr/local/lib/R'
+os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib/R/lib:' + os.environ.get('LD_LIBRARY_PATH', '')
+
+# 2. Force-load the container's libR.so into global memory scope
+libR_path = "/usr/local/lib/R/lib/libR.so"
+HAVE_R = False
+try:
+    ctypes.CDLL(libR_path, mode=ctypes.RTLD_GLOBAL)
+    # 3. Low-level rpy2 initialization and 4. the %%R extension
+    import rpy2.rinterface
+    try:
+        rpy2.rinterface.initr()
+    except Exception:
+        pass
+    get_ipython().run_line_magic('load_ext', 'rpy2.ipython')
+    HAVE_R = True
+    print("Container libR.so pre-loaded; rpy2 %%R magic available.")
+except Exception as e:
+    print(f"rpy2/libR not available (not needed for this workflow): {e}")
+```
+
+```{python}
+# ── Parameters ────────────────────────────────────────────────────────────────
+# This notebook lives in <workflow>/notebooks/ (or quarto/). All code runs from the workflow folder,
+# where config.py, py/functions.py and design/ are.
+import os
+if os.path.basename(os.getcwd()) in ('notebooks', 'quarto'):
+    os.chdir('..')
+# Paths/switches read by config.py (via os.environ). Override here before running.
+# Inputs are the original data (read-only, paths in config.py); outputs never go into the input folders.
+os.environ.setdefault('OUT_DIR',  'output/figures/')        # figure PDFs
+os.environ.setdefault('WORK_DIR', 'output/work/')           # intermediate objects/tables
+# 'saved_intermediate' = redraw the published panel from the original saved embedding / Dataset S5
+# 'recompute'          = use the outputs of the numbered analysis steps in WORK_DIR
+os.environ.setdefault('REPRODUCE_PATH', 'saved_intermediate')
+os.environ.setdefault('REPRO_MODE',     os.environ['REPRODUCE_PATH'])
+os.environ.setdefault('TQDM_MININTERVAL', '60')              # keep cESFW progress bars short
+os.makedirs(os.environ['OUT_DIR'],  exist_ok=True)
+os.makedirs(os.environ['WORK_DIR'], exist_ok=True)
+print('Working directory:', os.getcwd())   # must be the workflow folder (workflow_C_cESFW/)
+```
+
+## 0 · Environment record (python; renv only if R is used)
+
+```{python}
+# Python packages come from the project venv (env/requirements_python.txt); record the versions used.
+import importlib, platform
+print('python', platform.python_version())
+for m in ['numpy', 'pandas', 'scipy', 'sklearn', 'umap', 'matplotlib', 'multiprocess', 'p_tqdm']:
+    try:
+        print(f'{m:12s}', importlib.import_module(m).__version__)
+    except Exception as e:
+        print(f'{m:12s} not available ({e})')
+try:
+    import cESFW; print('cESFW        installed from github.com/aradley/cESFW @ 2a0efa6 (no version string)')
+except Exception as e:
+    print('cESFW not available', e)
+if HAVE_R:   # renv: restore an R library only if a renv.lock is present (not needed here)
+    get_ipython().run_cell_magic('R', '', "if (file.exists('renv.lock')) renv::restore(lockfile = 'renv.lock', prompt = FALSE) else cat('No renv.lock - R not used by this workflow')")
+```
+
+```{python}
+import sys, os, time, json
+sys.path.insert(0, '.'); sys.path.insert(0, 'py')
+import numpy as np, pandas as pd, scipy.sparse as sp
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+plt.rcParams.update({'pdf.fonttype': 42, 'font.size': 8})
+import config as cfg
+import functions as fx
+WORK, OUT = cfg.WORK_DIR, cfg.OUT_DIR
+print('REPRODUCE_PATH =', cfg.REPRODUCE_PATH, '| WORK_DIR =', WORK, '| OUT_DIR =', OUT)
+```
+
+```{python}
+d = fx.figure_data(cfg)
+lab = pd.read_csv(cfg.LABELS_TSV, sep='\t').set_index('label'); pal = lab['figure_colour'].to_dict()
+if cfg.REPRODUCE_PATH == 'recompute':
+    ranked = pd.read_csv(os.path.join(WORK, '06_ranked_genes_kmeans_recompute.tsv'), sep='\t', index_col=0)
+else:
+    ranked = pd.read_csv(cfg.DATASET_S5_TOP, sep='\t').set_index('ES_rank')
+top = {l: list(ranked[l][:10]) for l in cfg.FIG1D_LABELS}
+for l, g in top.items(): print(l, g)
+```
+
+```{python}
+# As run: the expression scale behind the published heatmap was not saved; mean log2(count+1) is used here.
+# Fig 1D rows: top-10 ES genes per label (Dataset S5).
+genes = [g for l in top for g in top[l]]
+expr = fx.log2_expression(d['X'], d['genes'], genes)
+M, Z = fx.heatmap_matrix(expr, d['label'], d['timepoint'], cfg.FIG1D_LABELS)
+tag = 'recompute' if cfg.REPRODUCE_PATH == 'recompute' else 'saved'
+fx.plot_es_heatmap(Z, top, pal, 'cESFW Top 10 ES genes per cluster', os.path.join(OUT, f'Fig1D_ES_top10_heatmap_{tag}.pdf'))
+Z.to_csv(os.path.join(OUT, f'Fig1D_ES_top10_heatmap_{tag}_zscores.tsv'), sep='\t')
+print('cells per column:'); print(pd.crosstab(d['label'], d['timepoint']).loc[cfg.FIG1D_LABELS])
+if cfg.REPRODUCE_PATH != 'recompute':
+    # Companion: columns grouped by the k-means (k = 14) majority labels instead of the per-cell expert labels.
+    # With expert labels the Gc_4 x E18.5 column holds a single cell; the k-means grouping is closer to the published method.
+    M2, Z2 = fx.heatmap_matrix(expr, d['label_kmeans'], d['timepoint'], cfg.FIG1D_LABELS)
+    fx.plot_es_heatmap(Z2, top, pal, 'cESFW Top 10 ES genes (k-means labels)', os.path.join(OUT, f'Fig1D_companion_kmeans_labels_{tag}.pdf'))
+    Z2.to_csv(os.path.join(OUT, f'Fig1D_companion_kmeans_labels_{tag}_zscores.tsv'), sep='\t')
+    print('cells per column (k-means labels):'); print(pd.crosstab(d['label_kmeans'], d['timepoint']).loc[cfg.FIG1D_LABELS])
+```

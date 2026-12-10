@@ -1,0 +1,98 @@
+--- "original/cESFW feature selection workflow"	2026-12-10 22:15:18.615462101 +0000
++++ cESFW_feature_selection_workflow.py	2026-12-10 22:18:48.407015000 +0000
+@@ -7,6 +7,7 @@
+ import pandas as pd
+ import matplotlib.pyplot as plt
+ import umap
++import os  # [code supplement] added: input/output folders and cores are read from environment variables
+ 
+ import cESFW
+ 
+@@ -20,29 +21,30 @@
+ ##### Dependencies #####
+ 
+ ## Set path for retreiving and depositing data
+-Gunes_path = "/Users/radleya/The Francis Crick Dropbox/BriscoeJ/Radleya/Gunes_Data/raw_data/"
++Gunes_path = os.path.join(os.environ["CESFW_INPUT_DIR"], "")  # [code supplement] input folder (read-only): FRO575A{1,2,3}/outs/filtered_feature_bc_matrix and Figure1_Analysed_Metadata.csv
++Gunes_output_path = os.path.join(os.environ["CESFW_OUTPUT_DIR"], "")  # [code supplement] added: separate output folder for the cESFW objects and results (inputs stay read-only)
+ 
+ # E18.5 timepoint
+-Sample1_barcodes = pd.read_csv(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"barcodes.tsv",sep="\t",header=None)
++Sample1_barcodes = pd.read_csv(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"barcodes.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample1_barcodes = np.asarray(Sample1_barcodes.T)[0]
+-Sample1_features = pd.read_csv(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"features.tsv",sep="\t",header=None)
+-Sample1_counts = np.asarray(mmread(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"matrix.mtx").todense()).T
++Sample1_features = pd.read_csv(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"features.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
++Sample1_counts = np.asarray(mmread(Gunes_path+"FRO575A1/outs/filtered_feature_bc_matrix/"+"matrix.mtx.gz").todense()).T  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample_1 = pd.DataFrame(Sample1_counts,index=Sample1_barcodes,columns=Sample1_features[1])
+ 
+ # PD4 timepoint
+-Sample2_barcodes = pd.read_csv(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"barcodes.tsv",sep="\t",header=None)
++Sample2_barcodes = pd.read_csv(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"barcodes.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample2_barcodes = np.asarray(Sample2_barcodes.T)[0].tolist()
+ Sample2_barcodes = [x.replace('1', '2') for x in Sample2_barcodes]
+-Sample2_features = pd.read_csv(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"features.tsv",sep="\t",header=None)
+-Sample2_counts = np.asarray(mmread(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"matrix.mtx").todense()).T
++Sample2_features = pd.read_csv(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"features.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
++Sample2_counts = np.asarray(mmread(Gunes_path+"FRO575A2/outs/filtered_feature_bc_matrix/"+"matrix.mtx.gz").todense()).T  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample_2 = pd.DataFrame(Sample2_counts,index=Sample2_barcodes,columns=Sample2_features[1])
+ 
+ # PD7 timepoint
+-Sample3_barcodes = pd.read_csv(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"barcodes.tsv",sep="\t",header=None)
++Sample3_barcodes = pd.read_csv(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"barcodes.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample3_barcodes = np.asarray(Sample3_barcodes.T)[0].tolist()
+ Sample3_barcodes = [x.replace('1', '3') for x in Sample3_barcodes]
+-Sample3_features = pd.read_csv(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"features.tsv",sep="\t",header=None)
+-Sample3_counts = np.asarray(mmread(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"matrix.mtx").todense()).T
++Sample3_features = pd.read_csv(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"features.tsv.gz",sep="\t",header=None)  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
++Sample3_counts = np.asarray(mmread(Gunes_path+"FRO575A3/outs/filtered_feature_bc_matrix/"+"matrix.mtx.gz").todense()).T  # [code supplement] CellRanger 3 writes gzipped files (.tsv.gz, .mtx.gz)
+ Sample_3 = pd.DataFrame(Sample3_counts,index=Sample3_barcodes,columns=Sample3_features[1])
+ 
+ 
+@@ -107,21 +109,21 @@
+ ## Min_Minority_State_Cardinality: The minimum value of the total minority state mass that a feature contains before it will be automatically
+ # removed from the data, and hence analysis.
+ 
+-cESFW.Create_ESFW_Objects(Gunes_path, Scaled_Matrix, Min_Minority_State_Cardinality = 30)
++cESFW.Create_ESFW_Objects(Gunes_output_path, Scaled_Matrix, Min_Minority_State_Cardinality = 30)  # [code supplement] output folder instead of the input folder
+ 
+ ## Now that we have the compute efficient object, we can calculate the ESSs and EPs matricies. The ESSs matrix provides the pairwise 
+ # Entropy Sort Scores for each gene in the data. THe EPs matrix provides the EPs pairwise for each gene.
+ 
+ #Masked_ESSs = cESFW.Parallel_Calculate_ESS_EPs(human_embryo_path)
+-ESSs, EPs = cESFW.Parallel_Calculate_ESS_EPs(Gunes_path,Use_Cores=3)
+-# np.save(Gunes_path + "ESSs.npy",ESSs)
+-# np.save(Gunes_path + "EPs.npy",EPs)
++ESSs, EPs = cESFW.Parallel_Calculate_ESS_EPs(Gunes_output_path,Use_Cores=int(os.environ.get("CESFW_CORES", "3")))  # [code supplement] output folder instead of the input folder; number of cores from CESFW_CORES (default 3, as in the original)
++np.save(Gunes_output_path + "ESSs.npy",ESSs)  # [code supplement] uncommented (the next lines load this file); output folder
++np.save(Gunes_output_path + "EPs.npy",EPs)  # [code supplement] uncommented (the next lines load this file); output folder
+ 
+ 
+ ## Load the feature IDs that were saved when creating the computational efficient objects.
+-Used_Features = np.load(Gunes_path + "Used_Features.npy",allow_pickle=True)
+-ESSs = np.load(Gunes_path + "ESSs.npy")
+-EPs = np.load(Gunes_path + "EPs.npy")
++Used_Features = np.load(Gunes_output_path + "Used_Features.npy",allow_pickle=True)  # [code supplement] output folder instead of the input folder
++ESSs = np.load(Gunes_output_path + "ESSs.npy")  # [code supplement] output folder instead of the input folder
++EPs = np.load(Gunes_output_path + "EPs.npy")  # [code supplement] output folder instead of the input folder
+ 
+ Subset_Use_Feature_Inds = np.arange(Used_Features.shape[0])
+ 
+@@ -241,7 +243,7 @@
+ plt.ylabel("UMAP 2",fontsize=16)
+ # plt.savefig(human_embryo_path + "Gene_Cluster.png",dpi=600)
+ # plt.close()
+-plt.show()
++plt.savefig(Gunes_output_path + "Gene_Cluster.png",dpi=600)  # [code supplement] headless run: save the figure (file name as in the commented line above) instead of plt.show()
+ 
+ ## We will now subset the original scRNA-seq data down to the genes the branching cluster to create our high resolution embedding.
+ 
+@@ -249,7 +251,7 @@
+ Cluster_Use_Gene_IDs = Selected_Genes[Keep_Genes]
+ 
+ ### Cluster_Use_Gene_IDs is our set of top ranked genes that we pass onto downstream analysis.
+-# np.save("Saved_cESFW_Genes.npy",Cluster_Use_Gene_IDs)
++np.save(Gunes_output_path + "Saved_cESFW_Genes.npy",Cluster_Use_Gene_IDs)  # [code supplement] uncommented: save the gene list; output folder
+ 
+ 
+ 

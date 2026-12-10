@@ -1,0 +1,15 @@
+---
+title: "Workflow C · cESFW feature selection and entropy sorting (Fig 1C-1E)"
+---
+
+This book holds the code for Fig 1C, 1D and 1E of Taylor, Frost et al. (Mol Hum Reprod). It starts from the CellRanger
+counts. The cESFW feature selection (steps 02-03) runs the script written by Arthur Radley (github.com/aradley/Taylor_Pregranulosa_Cells,
+commit 7bcb81a; included in `arthur_radley/` from the author's public repository), which uses the cESFW package (Radley, Boeing & Smith 2024, *Development* 151).
+
+- Steps 01-06 form the **recompute** path. They load the counts, run A. Radley's cESFW script (ESS/EP matrices, gene set),
+  embed the cells, run k-means and rank genes by entropy sort score per label.
+- The `fig_*` chapters draw the panels. **saved_intermediate** (default) uses the saved embedding of the original analysis
+  and Dataset S5. **recompute** uses the outputs of steps 01-06.
+
+Paths and switches are in `config.py` (environment variables). See `README_workflow.md` for the step graph and the
+parameters as run.

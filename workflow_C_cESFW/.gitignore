@@ -1,0 +1,6 @@
+output/
+*_files/
+.quarto/
+*.purl.R
+__pycache__/
+.ipynb_checkpoints/

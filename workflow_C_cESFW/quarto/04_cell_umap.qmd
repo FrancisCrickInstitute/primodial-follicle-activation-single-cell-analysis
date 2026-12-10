@@ -1,0 +1,170 @@
+---
+title: "04 · Cell embedding on the cESFW genes"
+jupyter: pfa_cesfw_venv_310
+---
+
+The published repository stops at the gene set. The saved embedding (`Gunes_Stefan_Subset_AR_Metadata.csv`) covers all
+19,717 cells, and the Fig 1C cells have identical coordinates in the full and subset tables. So the UMAP was fitted on all cells and the
+granulosa part was cut out afterwards. The UMAP settings were not saved. We run several candidate settings (`UMAP_VARIANTS`) and
+compare each with the saved embedding (Procrustes disparity, shared 15-nearest neighbours). `UMAP_DEFAULT` is used by the figures.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/04_cell_umap.qmd`
+(or execute the same code as `notebooks/04_cell_umap.ipynb`). PDFs are written to `OUT_DIR` (default `output/figures/`).
+
+```{python}
+# ── Active environment check ──────────────────────────────────────────────────
+import sys, os
+
+kernel_path = sys.executable
+print(f'Active Python interpreter: {kernel_path}')
+print()
+print('>>> Please verify that this matches the kernel selected in your')
+print('    Jupyter session (Kernel → Change Kernel…).')
+print()
+if 'envs' not in kernel_path and 'venv' not in kernel_path:
+    print('WARNING: You appear to be running in the base environment.')
+    print('         Activate your project venv/conda env and restart the kernel.')
+else:
+    print('OK: Running inside a virtual/conda environment.')
+```
+
+```{python}
+import os
+import sys
+import ctypes
+
+# This workflow is python only; R (rpy2) is optional and only used if you add %%R cells.
+# 1. Force environment paths to point to your container's custom R 4.5.0
+os.environ['R_HOME'] = '/usr/local/lib/R'
+os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib/R/lib:' + os.environ.get('LD_LIBRARY_PATH', '')
+
+# 2. Force-load the container's libR.so into global memory scope
+libR_path = "/usr/local/lib/R/lib/libR.so"
+HAVE_R = False
+try:
+    ctypes.CDLL(libR_path, mode=ctypes.RTLD_GLOBAL)
+    # 3. Low-level rpy2 initialization and 4. the %%R extension
+    import rpy2.rinterface
+    try:
+        rpy2.rinterface.initr()
+    except Exception:
+        pass
+    get_ipython().run_line_magic('load_ext', 'rpy2.ipython')
+    HAVE_R = True
+    print("Container libR.so pre-loaded; rpy2 %%R magic available.")
+except Exception as e:
+    print(f"rpy2/libR not available (not needed for this workflow): {e}")
+```
+
+```{python}
+# ── Parameters ────────────────────────────────────────────────────────────────
+# This notebook lives in <workflow>/notebooks/ (or quarto/). All code runs from the workflow folder,
+# where config.py, py/functions.py and design/ are.
+import os
+if os.path.basename(os.getcwd()) in ('notebooks', 'quarto'):
+    os.chdir('..')
+# Paths/switches read by config.py (via os.environ). Override here before running.
+# Inputs are the original data (read-only, paths in config.py); outputs never go into the input folders.
+os.environ.setdefault('OUT_DIR',  'output/figures/')        # figure PDFs
+os.environ.setdefault('WORK_DIR', 'output/work/')           # intermediate objects/tables
+# 'saved_intermediate' = redraw the published panel from the original saved embedding / Dataset S5
+# 'recompute'          = use the outputs of the numbered analysis steps in WORK_DIR
+os.environ.setdefault('REPRODUCE_PATH', 'saved_intermediate')
+os.environ.setdefault('REPRO_MODE',     os.environ['REPRODUCE_PATH'])
+os.environ.setdefault('TQDM_MININTERVAL', '60')              # keep cESFW progress bars short
+os.makedirs(os.environ['OUT_DIR'],  exist_ok=True)
+os.makedirs(os.environ['WORK_DIR'], exist_ok=True)
+print('Working directory:', os.getcwd())   # must be the workflow folder (workflow_C_cESFW/)
+```
+
+## 0 · Environment record (python; renv only if R is used)
+
+```{python}
+# Python packages come from the project venv (env/requirements_python.txt); record the versions used.
+import importlib, platform
+print('python', platform.python_version())
+for m in ['numpy', 'pandas', 'scipy', 'sklearn', 'umap', 'matplotlib', 'multiprocess', 'p_tqdm']:
+    try:
+        print(f'{m:12s}', importlib.import_module(m).__version__)
+    except Exception as e:
+        print(f'{m:12s} not available ({e})')
+try:
+    import cESFW; print('cESFW        installed from github.com/aradley/cESFW @ 2a0efa6 (no version string)')
+except Exception as e:
+    print('cESFW not available', e)
+if HAVE_R:   # renv: restore an R library only if a renv.lock is present (not needed here)
+    get_ipython().run_cell_magic('R', '', "if (file.exists('renv.lock')) renv::restore(lockfile = 'renv.lock', prompt = FALSE) else cat('No renv.lock - R not used by this workflow')")
+```
+
+```{python}
+import sys, os, time, json
+sys.path.insert(0, '.'); sys.path.insert(0, 'py')
+import numpy as np, pandas as pd, scipy.sparse as sp
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+plt.rcParams.update({'pdf.fonttype': 42, 'font.size': 8})
+import config as cfg
+import functions as fx
+WORK, OUT = cfg.WORK_DIR, cfg.OUT_DIR
+print('REPRODUCE_PATH =', cfg.REPRODUCE_PATH, '| WORK_DIR =', WORK, '| OUT_DIR =', OUT)
+```
+
+```{python}
+import umap
+X = sp.load_npz(os.path.join(WORK, '01_counts.npz'))
+genes = pd.read_csv(os.path.join(WORK, '01_genes.tsv'), sep='\t')['gene']
+cells = pd.read_csv(os.path.join(WORK, '01_cells.tsv'), sep='\t')
+use = pd.read_csv(os.path.join(WORK, '03_cesfw_genes.tsv'), sep='\t')['gene']
+gi = pd.Index(genes).get_indexer(use); assert (gi >= 0).all()
+print('cells', X.shape[0], '| cESFW genes', len(use))
+saved = cells[['UMAP_1', 'UMAP_2']].values
+sub = cells['in_ar_subset'].values
+```
+
+```{python}
+def embed(variant):
+    if variant == 'corr_scaled':      # cESFW convention: scaled matrix, correlation metric (embryo workflow: 50 / 0.1)
+        M = fx.cesfw_scale(X.toarray().astype(float))[:, gi]
+        return umap.UMAP(n_neighbors=50, min_dist=0.1, metric='correlation', random_state=cfg.CELL_UMAP_SEED).fit_transform(M)
+    if variant == 'corr_log2':
+        M = np.log2(X[:, gi].toarray() + 1.0)
+        return umap.UMAP(n_neighbors=50, min_dist=0.1, metric='correlation', random_state=cfg.CELL_UMAP_SEED).fit_transform(M)
+    if variant == 'corr_counts':      # embryo workflow used the count table directly
+        M = X[:, gi].toarray().astype(float)
+        return umap.UMAP(n_neighbors=50, min_dist=0.1, metric='correlation', random_state=cfg.CELL_UMAP_SEED).fit_transform(M)
+    if variant == 'seurat_like':      # Seurat defaults: LogNormalize, scale, PCA 30, cosine UMAP 30 / 0.3
+        from sklearn.decomposition import PCA
+        lib = np.asarray(X.sum(axis=1)).ravel()
+        M = np.log1p(X[:, gi].toarray() / lib[:, None] * 1e4)
+        M = np.clip((M - M.mean(0)) / M.std(0), -10, 10)
+        pcs = PCA(n_components=30, random_state=cfg.CELL_UMAP_SEED).fit_transform(M)
+        return umap.UMAP(n_neighbors=30, min_dist=0.3, metric='cosine', random_state=cfg.CELL_UMAP_SEED).fit_transform(pcs)
+    raise ValueError(variant)
+
+res, emb = [], {}
+for v in cfg.UMAP_VARIANTS:
+    t0 = time.time(); E = embed(v); dt = time.time() - t0
+    emb[v] = E
+    _, d_full = fx.procrustes_align(E, saved)
+    _, d_sub = fx.procrustes_align(E[sub], saved[sub])
+    res.append(dict(variant=v, runtime_min=round(dt / 60, 2), procrustes_disparity_all=round(d_full, 4),
+                    procrustes_disparity_subset=round(d_sub, 4), knn15_shared_subset=round(fx.knn_overlap(E[sub], saved[sub]), 4)))
+    print(res[-1])
+    pd.DataFrame(E, columns=['UMAP_1', 'UMAP_2'], index=cells['barcode']).to_csv(os.path.join(WORK, f'04_umap_{v}.tsv'), sep='\t')
+res = pd.DataFrame(res); res.to_csv(os.path.join(WORK, '04_embedding_comparison.tsv'), sep='\t', index=False)
+res
+```
+
+```{python}
+# Overlay: saved embedding vs each recomputed embedding (similarity-aligned to the saved one), Fig 1C cells, expert labels
+lab = pd.read_csv(cfg.LABELS_TSV, sep='\t').set_index('label')
+pal = {**lab['figure_colour'].to_dict(), **{l: '#BBBBBB' for l in cells['expert_label'].unique() if l not in lab.index}}
+fig, axs = plt.subplots(1, len(emb) + 1, figsize=(4 * (len(emb) + 1), 4))
+fx.plot_umap_labels(saved[sub], cells.loc[sub, 'expert_label'].values, pal, 'saved AR embedding', axs[0], order=fx.LABELS)
+for ax, (v, E) in zip(axs[1:], emb.items()):
+    Ea, _ = fx.procrustes_align(E[sub], saved[sub])
+    fx.plot_umap_labels(Ea, cells.loc[sub, 'expert_label'].values, pal, f'recomputed: {v}', ax, order=fx.LABELS)
+    fx.robust_limits(ax, Ea)
+fx.save_fig(fig, os.path.join(OUT, 'step04_embedding_overlay.pdf'))
+```

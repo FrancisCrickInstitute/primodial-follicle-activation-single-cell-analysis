@@ -1,0 +1,13 @@
+Source of the files in this folder (byte-identical copies; not modified)
+
+repository: https://github.com/aradley/Taylor_Pregranulosa_Cells
+author:     Arthur Radley (The Francis Crick Institute)
+commit:     7bcb81a3590b2b152a0f603afb24b90e95e591ea
+date:       2024-08-13T10:22:13Z (commit 'Add files via upload'; the latest commit of the repository at the time of copying)
+downloaded: 2026-12-10 from https://raw.githubusercontent.com/aradley/Taylor_Pregranulosa_Cells/7bcb81a3590b2b152a0f603afb24b90e95e591ea/<file>
+check:      the git blob hashes (git hash-object) equal those of the commit tree
+licence:    the source repository has no licence file; included with the author's agreement, copyright remains with the author
+
+sha256                                                            git blob sha1                             file
+a324da583af72876eb729bd81bee5c00e46d5c7cb7f16c303add09a04d6d1ff2  d2b09eeeee8c43815d8e8235e5fa63f7204e11e0  cESFW feature selection workflow
+bcc0f7bdba95f95b2fe8513260397b5859c7bf28583ef98754f90e6b720260fe  055583ae21e75364ba7e9aeeaafe02faef986f89  README.md

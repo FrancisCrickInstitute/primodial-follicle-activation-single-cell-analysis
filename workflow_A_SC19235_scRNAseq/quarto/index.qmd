@@ -1,0 +1,7 @@
+# Workflow A: conventional scRNA-seq analysis (SC19235) {.unnumbered}
+
+Three 10x libraries of whole mouse ovaries (E18.5, PD4, PD7), analysed as run in 2021–2023.
+The numbered chapters re-run the analysis from the CellRanger matrices (`REPRODUCE_PATH=recompute`).
+The figure chapters redraw the published panels, by default from the original saved objects and tables (`REPRODUCE_PATH=saved_intermediate`).
+
+Paths and switches are set in `config.R` (or as environment variables). See `README_workflow.md` for the step graph and the parameters as run.

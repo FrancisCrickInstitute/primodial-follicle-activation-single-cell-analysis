@@ -1,0 +1,58 @@
+---
+title: "04 · Granulosa-cell sub-clustering (Supp Fig 1B)"
+---
+
+As run on 2022-04-04 (sub-clustering project, Seurat 3.1.5): the raw counts of the five granulosa clusters
+(Gc_1–Gc_5, original res-0.3 clusters 1, 2, 3, 8, 14; files `input_<sample>_C123814.txt`, 7,701 cells) were written
+per sample, genes without counts in that sample were dropped, and the same pipeline as steps 01–02 was run.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+des <- read_design()
+s_genes   <- des$cc$gene[des$cc$phase == "S"]
+g2m_genes <- des$cc$gene[des$cc$phase == "G2M"]
+OsC <- readRDS(file.path(WORK_DIR, "03_annotated.rds"))
+```
+
+```{r subset}
+# As run: Ep_1 is NOT part of the sub-clustering (only the Gc clusters); sample order E185, PD4, PD7.
+sel <- OsC$clusterName %in% GC_SUBCLUSTER_CLUSTERS
+counts <- assay_layer(OsC, "counts")
+sub_list <- list()
+for (s in c("E185", "PD4", "PD7")) {
+  cells <- colnames(OsC)[sel & OsC$sampleName == s]
+  m <- counts[, cells, drop = FALSE]
+  m <- m[Matrix::rowSums(m) != 0, , drop = FALSE]
+  sid <- paste0(s, "subC")
+  sub_list[[sid]] <- build_sample_object(m, sid, 1500, 10000, 20, n_top = N_TOP_GENES, s_genes = s_genes, g2m_genes = g2m_genes)
+}
+sapply(sub_list, ncol)
+rm(OsC, counts); invisible(gc())
+```
+
+```{r integrate}
+set.seed(RANDOM_SEED)
+res <- integrate_as_run(sub_list, s_genes, g2m_genes, sample_tree = SAMPLE_TREE_SUB)
+sub <- res$object
+cat("features in merged RNA assay:", nrow(sub[["RNA"]]), "\n")
+table(sub$integrated_snn_res.0.3)
+um <- Embeddings(sub, "umap"); colnames(um) <- c("subUMAP_1", "subUMAP_2")
+light <- data.frame(cellID = colnames(sub), sampleID = sub$sampleID, Phase = sub$Phase,
+                    Phase_per_sample = sub$Phase_per_sample, sub_cluster = sub$integrated_snn_res.0.3, um)
+saveRDS(light, file.path(WORK_DIR, "04_subcluster_light.rds"))
+saveRDS(sub, file.path(WORK_DIR, "04_subcluster.rds"))
+```
+
+```{r compare}
+orig <- load_seurat(ORIGINAL_SUBCLUSTER_OBJECT)
+om <- orig@meta.data; ou <- orig@reductions$umap@cell.embeddings; rm(orig); invisible(gc())
+m <- light$cellID %in% rownames(om)
+pr <- procrustes_fit(ou[light$cellID[m], ], as.matrix(light[m, c("subUMAP_1", "subUMAP_2")]))
+summ <- data.frame(metric = c("cells_recompute", "cells_original", "cells_matched_pct", "ARI_subclusters", "procrustes_r_sub_umap", "phase_agreement"),
+                   value = c(nrow(light), nrow(om), 100 * mean(m),
+                             ari(light$sub_cluster[m], om[light$cellID[m], "integrated_snn_res_0_3"]), pr$r,
+                             mean(light$Phase[m] == om[light$cellID[m], "Phase"])))
+summ
+dir.create(file.path(WORK_DIR, "compare"), showWarnings = FALSE)
+write.table(summ, file.path(WORK_DIR, "compare", "04_subcluster_comparison.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+```

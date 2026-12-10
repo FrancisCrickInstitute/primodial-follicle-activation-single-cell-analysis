@@ -1,0 +1,5 @@
+output/
+*_files/
+.quarto/
+*.purl.R
+__pycache__/

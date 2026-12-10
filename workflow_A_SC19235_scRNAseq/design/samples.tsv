@@ -1,0 +1,4 @@
+sampleName	limsID	cell_suffix	timepoint_label	sampleColor	min_features	max_features	mt_cutoff_percent
+PD7	FRO575A1	_1	PND7	#3A86FF	1500	10000	20
+PD4	FRO575A2	_2	PND4	#FF006E	1500	10000	20
+E185	FRO575A3	_3	E18.5	#FFBE0B	1500	10000	20

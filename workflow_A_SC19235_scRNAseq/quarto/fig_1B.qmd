@@ -1,0 +1,25 @@
+---
+title: "Fig 1B · Dot plot of pregranulosa and proliferation genes in Ep_1 and Gc_1–Gc_5"
+---
+
+No generating script was found in the project folders. The panel is re-drawn from the same object with the Seurat `DotPlot` definitions: dot size = percent of cells with expression > 0; colour = average expression log(mean(exp(x) − 1) + 1), scaled per gene across the six clusters (z-score, clipped at ±2.5). The scaled colours match the published panel (e.g. Pax8 darkest in Gc_5); the published colour-bar labels (0–4) do not correspond to z-scores and were probably edited.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_1B.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+genes <- utils::read.delim(file.path(DESIGN_DIR, "fig1B_genes.tsv"), stringsAsFactors = FALSE)
+clusters <- c("Gc_1", "Gc_2", "Gc_3", "Gc_4", "Gc_5", "Ep_1")   # bottom to top, as published
+```
+
+```{r plot}
+# As run: gene symbols and display labels come from design/fig1B_genes.tsv.
+dd <- dotplot_data(inp$data, inp$meta, genes$gene, clusters)
+cols <- tapply(inp$meta$clusterColor, inp$meta$clusterName, `[`, 1)
+p <- plot_dot(dd, genes, clusters, cols)
+save_fig(p, file.path(OUT_DIR, "Fig1B_dotplot_pregranulosa_proliferation.pdf"), width = 9, height = 4.5)
+write.table(dd, file.path(OUT_DIR, "Fig1B_dotplot_values.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+p
+```

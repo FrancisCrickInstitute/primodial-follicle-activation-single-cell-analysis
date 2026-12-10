@@ -1,0 +1,24 @@
+---
+title: "Fig 3C (scRNA-seq values) · average expression of Gc_1–Gc_4 by timepoint"
+---
+
+Hand-off table for the Fig 3C heatmap (drawn in the bulk RNA-seq workflow). As run in March 2026 (`DGE_Marker_Analysis_GC_subset_w_additional_heatmaps_03_2026.Rmd`, heatmap `p27KO_Resultst_Rel`): Seurat `AverageExpression(return.seurat = TRUE)` of the RNA assay for the Gc_1–Gc_4 cells grouped by cluster × sample, i.e. log(mean(exp(x) − 1) + 1); the heatmap shows log2(value / row mean). Genes: top 25 up and top 25 down genes (by logFC, |logFC| > 1 and padj < 0.05) of the bulk Cdkn1b−/− vs WT E18.5 comparison.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_3C_sc_values.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+```
+
+```{r values}
+avg <- gc_cluster_sample_average(inp$data, inp$meta)
+rel <- log2_row_mean(avg)          # genes with mean 0 are dropped, as run
+out <- data.frame(gene = rownames(avg), avg, check.names = FALSE)
+colnames(out)[-1] <- paste0("avg_log1p_", colnames(avg))
+r <- data.frame(gene = rownames(rel), rel, check.names = FALSE); colnames(r)[-1] <- paste0("log2_row_mean_", colnames(rel))
+out <- merge(out, r, by = "gene", all.x = TRUE)
+write.table(out, file.path(OUT_DIR, "Fig3C_scRNA_Gc1-4_by_timepoint_average_expression.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+dim(out)
+```

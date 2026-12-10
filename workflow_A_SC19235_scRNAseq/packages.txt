@@ -1,0 +1,17 @@
+# R packages used by workflow_A_SC19235_scRNAseq (versions of the validation runs, R 4.5.0)
+Seurat 5.5.0
+SeuratObject 5.4.0
+uwot 0.2.4
+Matrix 1.7-3
+irlba 2.3.7
+RANN 2.6.2
+glmGamPoi 1.14.3
+ComplexHeatmap 2.24.1
+circlize 0.4.18
+ggplot2 4.0.3
+ggrepel 0.9.8
+patchwork 1.3.2
+readxl 1.4.5
+knitr 1.51
+# Original run (2021-10-12 object; 2022-04-04 sub-clustering): R 3.6.0, Seurat 3.1.5, uwot 0.1.10, irlba 2.3.3, Matrix 1.3-2, RANN 2.6.1, biologicToolsSC (GitHub decusInLabore/biologicToolsSC, b42c659)
+# Supp Fig 1C markers (2023-08-08): glmGamPoi 1.2.0; Fig 3C averages (2026-03-10): R 4.5.0, Seurat 5.4.0

@@ -1,0 +1,147 @@
+---
+title: "05 · k-means (14 clusters) and label assignment"
+jupyter: pfa_cesfw_venv_310
+---
+
+In the original analysis, k-means found 14 clusters, which were assigned by hand to the conventional labels. Neither the k-means
+result nor the hand assignment was saved. Here k-means (k = 14)
+runs on the embedding of the Fig 1C cells, and each cluster takes the expert label held by most of its cells. We do this for the
+saved embedding and for the recomputed one (`UMAP_DEFAULT`).
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/05_kmeans_labels.qmd`
+(or execute the same code as `notebooks/05_kmeans_labels.ipynb`). PDFs are written to `OUT_DIR` (default `output/figures/`).
+
+```{python}
+# ── Active environment check ──────────────────────────────────────────────────
+import sys, os
+
+kernel_path = sys.executable
+print(f'Active Python interpreter: {kernel_path}')
+print()
+print('>>> Please verify that this matches the kernel selected in your')
+print('    Jupyter session (Kernel → Change Kernel…).')
+print()
+if 'envs' not in kernel_path and 'venv' not in kernel_path:
+    print('WARNING: You appear to be running in the base environment.')
+    print('         Activate your project venv/conda env and restart the kernel.')
+else:
+    print('OK: Running inside a virtual/conda environment.')
+```
+
+```{python}
+import os
+import sys
+import ctypes
+
+# This workflow is python only; R (rpy2) is optional and only used if you add %%R cells.
+# 1. Force environment paths to point to your container's custom R 4.5.0
+os.environ['R_HOME'] = '/usr/local/lib/R'
+os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib/R/lib:' + os.environ.get('LD_LIBRARY_PATH', '')
+
+# 2. Force-load the container's libR.so into global memory scope
+libR_path = "/usr/local/lib/R/lib/libR.so"
+HAVE_R = False
+try:
+    ctypes.CDLL(libR_path, mode=ctypes.RTLD_GLOBAL)
+    # 3. Low-level rpy2 initialization and 4. the %%R extension
+    import rpy2.rinterface
+    try:
+        rpy2.rinterface.initr()
+    except Exception:
+        pass
+    get_ipython().run_line_magic('load_ext', 'rpy2.ipython')
+    HAVE_R = True
+    print("Container libR.so pre-loaded; rpy2 %%R magic available.")
+except Exception as e:
+    print(f"rpy2/libR not available (not needed for this workflow): {e}")
+```
+
+```{python}
+# ── Parameters ────────────────────────────────────────────────────────────────
+# This notebook lives in <workflow>/notebooks/ (or quarto/). All code runs from the workflow folder,
+# where config.py, py/functions.py and design/ are.
+import os
+if os.path.basename(os.getcwd()) in ('notebooks', 'quarto'):
+    os.chdir('..')
+# Paths/switches read by config.py (via os.environ). Override here before running.
+# Inputs are the original data (read-only, paths in config.py); outputs never go into the input folders.
+os.environ.setdefault('OUT_DIR',  'output/figures/')        # figure PDFs
+os.environ.setdefault('WORK_DIR', 'output/work/')           # intermediate objects/tables
+# 'saved_intermediate' = redraw the published panel from the original saved embedding / Dataset S5
+# 'recompute'          = use the outputs of the numbered analysis steps in WORK_DIR
+os.environ.setdefault('REPRODUCE_PATH', 'saved_intermediate')
+os.environ.setdefault('REPRO_MODE',     os.environ['REPRODUCE_PATH'])
+os.environ.setdefault('TQDM_MININTERVAL', '60')              # keep cESFW progress bars short
+os.makedirs(os.environ['OUT_DIR'],  exist_ok=True)
+os.makedirs(os.environ['WORK_DIR'], exist_ok=True)
+print('Working directory:', os.getcwd())   # must be the workflow folder (workflow_C_cESFW/)
+```
+
+## 0 · Environment record (python; renv only if R is used)
+
+```{python}
+# Python packages come from the project venv (env/requirements_python.txt); record the versions used.
+import importlib, platform
+print('python', platform.python_version())
+for m in ['numpy', 'pandas', 'scipy', 'sklearn', 'umap', 'matplotlib', 'multiprocess', 'p_tqdm']:
+    try:
+        print(f'{m:12s}', importlib.import_module(m).__version__)
+    except Exception as e:
+        print(f'{m:12s} not available ({e})')
+try:
+    import cESFW; print('cESFW        installed from github.com/aradley/cESFW @ 2a0efa6 (no version string)')
+except Exception as e:
+    print('cESFW not available', e)
+if HAVE_R:   # renv: restore an R library only if a renv.lock is present (not needed here)
+    get_ipython().run_cell_magic('R', '', "if (file.exists('renv.lock')) renv::restore(lockfile = 'renv.lock', prompt = FALSE) else cat('No renv.lock - R not used by this workflow')")
+```
+
+```{python}
+import sys, os, time, json
+sys.path.insert(0, '.'); sys.path.insert(0, 'py')
+import numpy as np, pandas as pd, scipy.sparse as sp
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+plt.rcParams.update({'pdf.fonttype': 42, 'font.size': 8})
+import config as cfg
+import functions as fx
+WORK, OUT = cfg.WORK_DIR, cfg.OUT_DIR
+print('REPRODUCE_PATH =', cfg.REPRODUCE_PATH, '| WORK_DIR =', WORK, '| OUT_DIR =', OUT)
+```
+
+```{python}
+from sklearn.metrics import adjusted_rand_score as ari
+cells = pd.read_csv(os.path.join(WORK, '01_cells.tsv'), sep='\t').set_index('barcode', drop=False)
+keep = fx.select_cells(cells, cfg.CELL_SET)
+c = cells.loc[keep].copy()
+E = pd.read_csv(os.path.join(WORK, f'04_umap_{cfg.UMAP_DEFAULT}.tsv'), sep='\t', index_col=0).loc[keep].values
+print(cfg.CELL_SET, len(c), 'cells; UMAP variant', cfg.UMAP_DEFAULT)
+# As run: k-means input (2-D UMAP vs gene space) and seed are not recorded; we use the 2-D embedding, seed 0.
+c['kmeans_saved'], c['assigned_saved'], tab_s = fx.kmeans_majority_labels(c[['UMAP_1', 'UMAP_2']].values, c['expert_label'], cfg.KMEANS_K, cfg.KMEANS_SEED)
+c['kmeans_recompute'], c['assigned_recompute'], tab_r = fx.kmeans_majority_labels(E, c['expert_label'], cfg.KMEANS_K, cfg.KMEANS_SEED)
+# Saved Louvain clusters of the original cESFW embedding, each given its majority expert label (another stand-in for the hand assignment)
+louv = pd.crosstab(c['ar_cluster'], c['expert_label']).idxmax(axis=1).to_dict()
+c['assigned_ar_louvain'] = c['ar_cluster'].map(louv)
+print('AR Louvain cluster -> majority label:', louv)
+print('k-means on saved embedding: expert label x cluster'); print(tab_s.T)
+print('k-means on recomputed embedding: expert label x cluster'); print(tab_r.T)
+```
+
+```{python}
+summ = {
+ 'ARI kmeans(recomputed) vs kmeans(saved)': ari(c['kmeans_recompute'], c['kmeans_saved']),
+ 'ARI kmeans(saved) vs AR Louvain clusters': ari(c['kmeans_saved'], c['ar_cluster']),
+ 'ARI kmeans(recomputed) vs AR Louvain clusters': ari(c['kmeans_recompute'], c['ar_cluster']),
+ 'ARI kmeans(saved) vs expert labels': ari(c['kmeans_saved'], c['expert_label']),
+ 'ARI kmeans(recomputed) vs expert labels': ari(c['kmeans_recompute'], c['expert_label']),
+ 'agreement assigned(saved) = expert (fraction of cells)': float((c['assigned_saved'] == c['expert_label']).mean()),
+ 'agreement assigned(recomputed) = expert': float((c['assigned_recompute'] == c['expert_label']).mean()),
+ 'agreement assigned(recomputed) = assigned(saved)': float((c['assigned_recompute'] == c['assigned_saved']).mean())}
+for k, v in summ.items(): print(f'{k}: {v:.3f}')
+print(pd.crosstab(c['assigned_saved'], c['assigned_recompute']))
+print('cells per assigned label (saved / recomputed):'); print(pd.concat([c['assigned_saved'].value_counts(), c['assigned_recompute'].value_counts()], axis=1))
+c[['barcode', 'timepoint', 'expert_label', 'ar_cluster', 'assigned_ar_louvain', 'kmeans_saved', 'assigned_saved', 'kmeans_recompute', 'assigned_recompute']].to_csv(
+    os.path.join(WORK, '05_labels.tsv'), sep='\t', index=False)
+json.dump({k: round(v, 4) for k, v in summ.items()}, open(os.path.join(WORK, '05_summary.json'), 'w'), indent=1)
+```

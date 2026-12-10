@@ -1,0 +1,91 @@
+---
+title: "03 · Import of the expert annotation; comparison with the original object"
+---
+
+Cell types are expert annotations. They are **imported**, never re-derived: each cell receives the cluster name of its
+original res-0.3 cluster (`design/clusters.tsv`, the annotation file used in October 2021). The new clustering is
+compared with the original one (cross-tab, adjusted Rand index, majority mapping) and the new UMAP with the
+original UMAP (Procrustes).
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+des <- read_design()
+OsC  <- readRDS(file.path(WORK_DIR, "02_integrated.rds"))
+orig <- load_seurat(ORIGINAL_SEURAT_OBJECT)
+om <- orig@meta.data; om$cellID <- rownames(om)
+o_umap <- orig@reductions$umap@cell.embeddings
+o_pca  <- orig@reductions$pca@cell.embeddings
+rm(orig); invisible(gc())
+cmp_dir <- file.path(WORK_DIR, "compare"); dir.create(cmp_dir, showWarnings = FALSE)
+```
+
+```{r import}
+# As run: the cluster names come from customClusterAnnotation.txt (2021-10-12), keyed on integrated_snn_res.0.3.
+#   The older file clusterAnnotationEF29.3.21.txt belongs to an earlier clustering and does not match this object.
+md <- OsC@meta.data; md$cellID <- colnames(OsC)
+idx <- match(md$cellID, om$cellID)
+cat("cells in new object:", nrow(md), " matched to original:", sum(!is.na(idx)),
+    sprintf("(%.2f %%)", 100 * mean(!is.na(idx))), " original cells:", nrow(om), "\n")
+md$orig_res0.3 <- om$integrated_snn_res_0_3[idx]
+cl <- des$clusters
+md$clusterName  <- cl$clusterName[match(md$orig_res0.3, cl$`res0.3_cluster`)]
+md$clusterColor <- cl$clusterColor[match(md$orig_res0.3, cl$`res0.3_cluster`)]
+md$sampleName   <- md$sampleID
+md$sampleColor  <- des$samples$sampleColor[match(md$sampleName, des$samples$sampleName)]
+md$DF_Classification <- om$DF_Classification[idx]   # DoubletFinder annotation, imported (not used by any panel)
+## majority mapping of new clusters to original cluster names
+tab <- table(new = md$integrated_snn_res_0_3, original = md$clusterName)
+maj <- apply(tab, 1, function(r) colnames(tab)[which.max(r)])
+md$clusterName_majority <- unname(maj[as.character(md$integrated_snn_res_0_3)])
+OsC@meta.data <- md[, setdiff(colnames(md), "cellID")]
+OsC$cellID <- md$cellID
+saveRDS(OsC, file.path(WORK_DIR, "03_annotated.rds"))
+```
+
+```{r compare}
+m <- !is.na(idx)
+per_sample <- merge(as.data.frame(table(sampleName = md$sampleName), responseName = "recompute"),
+                    as.data.frame(table(sampleName = om$sampleID), responseName = "original"))
+per_sample
+ari_val <- ari(md$integrated_snn_res_0_3[m], md$orig_res0.3[m])
+xt <- as.data.frame.matrix(table(new = md$integrated_snn_res_0_3[m], original = md$clusterName[m]))
+purity <- sum(apply(as.matrix(xt), 1, max)) / sum(m)
+## UMAP / PCA agreement on matched cells
+pr_umap <- procrustes_fit(o_umap[md$cellID[m], ], Embeddings(OsC, "umap")[m, ])
+pr_pca  <- procrustes_fit(o_pca[md$cellID[m], 1:N_PCS], Embeddings(OsC, "pca")[m, 1:N_PCS])
+pc_cor  <- sapply(1:10, function(k) abs(cor(o_pca[md$cellID[m], k], Embeddings(OsC, "pca")[m, k])))
+## Diagnostic: UMAP with today's uwot on the ORIGINAL PCA (separates uwot-version effects from integration effects)
+um_o <- Seurat::RunUMAP(o_pca[, 1:N_PCS], assay = "integrated", umap.method = "uwot", n.neighbors = 30L,
+                        metric = "cosine", min.dist = 0.3, seed.use = UMAP_SEED, verbose = FALSE)
+pr_uwot <- procrustes_fit(o_umap, Embeddings(um_o)[rownames(o_umap), ])
+phase_agree <- mean(md$Phase[m] == om$Phase[idx[m]])
+phase_ps_agree <- mean(md$Phase_per_sample[m] == om$Phase[idx[m]])
+summ <- data.frame(metric = c("cells_recompute", "cells_original", "cells_matched_pct", "n_clusters_recompute",
+                              "n_clusters_original", "ARI_res0.3", "majority_purity", "procrustes_r_umap",
+                              "procrustes_r_pca30", "procrustes_r_uwot_on_original_pca", "phase_agreement_merged_scoring",
+                              "phase_agreement_per_sample_scoring", paste0("abs_cor_PC", 1:10)),
+                   value = c(nrow(md), nrow(om), 100 * mean(m), length(unique(md$integrated_snn_res_0_3)),
+                             length(unique(om$integrated_snn_res_0_3)), ari_val, purity, pr_umap$r, pr_pca$r,
+                             pr_uwot$r, phase_agree, phase_ps_agree, pc_cor))
+summ
+write.table(summ, file.path(cmp_dir, "03_comparison_summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(per_sample, file.path(cmp_dir, "03_cells_per_sample.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(cbind(new_cluster = rownames(xt), majority = maj[rownames(xt)], xt), file.path(cmp_dir, "03_crosstab_new_vs_original.tsv"),
+            sep = "\t", quote = FALSE, row.names = FALSE)
+## overlay image: original UMAP (grey) and the Procrustes-aligned new UMAP, coloured by imported cluster
+ov <- data.frame(o_umap[md$cellID[m], ], pr_umap$fitted, clusterName = md$clusterName[m])
+colnames(ov)[1:4] <- c("o1", "o2", "n1", "n2")
+cols <- setNames(des$clusters$clusterColor, des$clusters$clusterName)
+p <- ggplot(ov) + geom_point(aes(o1, o2), colour = "grey80", size = 0.2) +
+  geom_point(aes(n1, n2, colour = clusterName), size = 0.1, alpha = 0.5) + scale_colour_manual(values = cols) +
+  coord_fixed() + labs(title = sprintf("Recomputed UMAP (Procrustes-aligned, colour) over original (grey); r = %.3f", pr_umap$r),
+                       x = "UMAP 1", y = "UMAP 2") + theme_bw()
+save_fig(p, file.path(cmp_dir, "03_umap_overlay.pdf"), 9, 8)
+nu <- Embeddings(OsC, "umap"); colnames(nu) <- c("UMAP_1", "UMAP_2")
+ou <- Embeddings(um_o)[rownames(o_umap), ]; colnames(ou) <- c("UMAP_1", "UMAP_2")
+p2 <- ggplot(data.frame(nu, clusterName = md$clusterName), aes(UMAP_1, UMAP_2, colour = clusterName)) +
+  geom_point(size = 0.2) + scale_colour_manual(values = cols) + coord_fixed() + theme_bw() + labs(title = "Recomputed UMAP (raw coordinates)")
+p3 <- ggplot(data.frame(ou, clusterName = om$clusterName), aes(UMAP_1, UMAP_2, colour = clusterName)) +
+  geom_point(size = 0.2) + scale_colour_manual(values = cols) + coord_fixed() + theme_bw() + labs(title = "Current uwot on the original PCA")
+save_fig(p2 + p3, file.path(cmp_dir, "03_umap_recomputed_raw.pdf"), 16, 7)
+```

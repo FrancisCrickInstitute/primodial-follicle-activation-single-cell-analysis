@@ -1,0 +1,145 @@
+---
+title: "02 · cESFW feature selection: A. Radley's script"
+jupyter: pfa_cesfw_venv_310
+---
+
+This step runs **A. Radley's cESFW feature-selection script** (`arthur_radley/cESFW_feature_selection_workflow.py`; written by
+Arthur Radley, The Francis Crick Institute, from [aradley/Taylor_Pregranulosa_Cells](https://github.com/aradley/Taylor_Pregranulosa_Cells),
+commit `7bcb81a`; see `arthur_radley/README.md`). The script reads the three CellRanger libraries and the cell list
+`design/Figure1_Analysed_Metadata.csv`, keeps genes detected in more than 30 cells, scales the counts (log2(x+1), clip at the
+97.5th percentile per gene, divide by the gene maximum), computes the cESFW objects and the pairwise ESS / EP matrices
+(`cESFW.Create_ESFW_Objects`, `Min_Minority_State_Cardinality = 30`; `cESFW.Parallel_Calculate_ESS_EPs`), filters genes by significant
+edges (more than 20), ranks them by the network-normalised feature weight, embeds the top 6,000 genes with UMAP and keeps the genes
+with gene-UMAP x < 8.
+
+The script is run unchanged with `py/arthur_runner.py` (in a separate python process; `CESFW_PYTHON` selects the python,
+default: this kernel's). Its outputs go to `WORK_DIR/cesfw_objects/` (cESFW objects, `ESSs.npy`, `EPs.npy`, `Gene_Cluster.png`,
+`Saved_cESFW_Genes.npy`); the runner also writes the values the script keeps in memory only (`WORK_DIR/02_arthur_*`). Step 03
+converts these outputs to the tables used by steps 04-06. This is the compute-heavy step (all gene pairs): run it on a node with
+many cores (`N_CORES`) and about 300 GB memory.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/02_cesfw_ess_eps.qmd`
+(or execute the same code as `notebooks/02_cesfw_ess_eps.ipynb`). PDFs are written to `OUT_DIR` (default `output/figures/`).
+
+```{python}
+# ── Active environment check ──────────────────────────────────────────────────
+import sys, os
+
+kernel_path = sys.executable
+print(f'Active Python interpreter: {kernel_path}')
+print()
+print('>>> Please verify that this matches the kernel selected in your')
+print('    Jupyter session (Kernel → Change Kernel…).')
+print()
+if 'envs' not in kernel_path and 'venv' not in kernel_path:
+    print('WARNING: You appear to be running in the base environment.')
+    print('         Activate your project venv/conda env and restart the kernel.')
+else:
+    print('OK: Running inside a virtual/conda environment.')
+```
+
+```{python}
+import os
+import sys
+import ctypes
+
+# This workflow is python only; R (rpy2) is optional and only used if you add %%R cells.
+# 1. Force environment paths to point to your container's custom R 4.5.0
+os.environ['R_HOME'] = '/usr/local/lib/R'
+os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib/R/lib:' + os.environ.get('LD_LIBRARY_PATH', '')
+
+# 2. Force-load the container's libR.so into global memory scope
+libR_path = "/usr/local/lib/R/lib/libR.so"
+HAVE_R = False
+try:
+    ctypes.CDLL(libR_path, mode=ctypes.RTLD_GLOBAL)
+    # 3. Low-level rpy2 initialization and 4. the %%R extension
+    import rpy2.rinterface
+    try:
+        rpy2.rinterface.initr()
+    except Exception:
+        pass
+    get_ipython().run_line_magic('load_ext', 'rpy2.ipython')
+    HAVE_R = True
+    print("Container libR.so pre-loaded; rpy2 %%R magic available.")
+except Exception as e:
+    print(f"rpy2/libR not available (not needed for this workflow): {e}")
+```
+
+```{python}
+# ── Parameters ────────────────────────────────────────────────────────────────
+# This notebook lives in <workflow>/notebooks/ (or quarto/). All code runs from the workflow folder,
+# where config.py, py/functions.py and design/ are.
+import os
+if os.path.basename(os.getcwd()) in ('notebooks', 'quarto'):
+    os.chdir('..')
+# Paths/switches read by config.py (via os.environ). Override here before running.
+# Inputs are the original data (read-only, paths in config.py); outputs never go into the input folders.
+os.environ.setdefault('OUT_DIR',  'output/figures/')        # figure PDFs
+os.environ.setdefault('WORK_DIR', 'output/work/')           # intermediate objects/tables
+# 'saved_intermediate' = redraw the published panel from the original saved embedding / Dataset S5
+# 'recompute'          = use the outputs of the numbered analysis steps in WORK_DIR
+os.environ.setdefault('REPRODUCE_PATH', 'saved_intermediate')
+os.environ.setdefault('REPRO_MODE',     os.environ['REPRODUCE_PATH'])
+os.environ.setdefault('TQDM_MININTERVAL', '60')              # keep cESFW progress bars short
+os.makedirs(os.environ['OUT_DIR'],  exist_ok=True)
+os.makedirs(os.environ['WORK_DIR'], exist_ok=True)
+print('Working directory:', os.getcwd())   # must be the workflow folder (workflow_C_cESFW/)
+```
+
+## 0 · Environment record (python; renv only if R is used)
+
+```{python}
+# Python packages come from the project venv (env/requirements_python.txt); record the versions used.
+import importlib, platform
+print('python', platform.python_version())
+for m in ['numpy', 'pandas', 'scipy', 'sklearn', 'umap', 'matplotlib', 'multiprocess', 'p_tqdm']:
+    try:
+        print(f'{m:12s}', importlib.import_module(m).__version__)
+    except Exception as e:
+        print(f'{m:12s} not available ({e})')
+try:
+    import cESFW; print('cESFW        installed from github.com/aradley/cESFW @ 2a0efa6 (no version string)')
+except Exception as e:
+    print('cESFW not available', e)
+if HAVE_R:   # renv: restore an R library only if a renv.lock is present (not needed here)
+    get_ipython().run_cell_magic('R', '', "if (file.exists('renv.lock')) renv::restore(lockfile = 'renv.lock', prompt = FALSE) else cat('No renv.lock - R not used by this workflow')")
+```
+
+```{python}
+import sys, os, time, json
+sys.path.insert(0, '.'); sys.path.insert(0, 'py')
+import numpy as np, pandas as pd, scipy.sparse as sp
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+plt.rcParams.update({'pdf.fonttype': 42, 'font.size': 8})
+import config as cfg
+import functions as fx
+WORK, OUT = cfg.WORK_DIR, cfg.OUT_DIR
+print('REPRODUCE_PATH =', cfg.REPRODUCE_PATH, '| WORK_DIR =', WORK, '| OUT_DIR =', OUT)
+```
+
+```{python}
+# Run A. Radley's script (unchanged) in a separate python process and show its output here.
+import subprocess
+py = cfg.CESFW_PYTHON or sys.executable
+cmd = [py, 'py/arthur_runner.py', '--cellranger-dir', cfg.CELLRANGER_DIR, '--metadata', cfg.FIG1_METADATA,
+       '--input-dir', os.path.join(WORK, 'arthur_input'), '--output-dir', cfg.CESFW_DIR, '--record-dir', WORK,
+       '--cores', str(cfg.N_CORES)]
+print(' '.join(cmd))
+t0 = time.time()
+proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+for line in proc.stdout:
+    print(line, end='')
+assert proc.wait() == 0, 'A. Radley\'s script failed'
+runtime = time.time() - t0
+```
+
+```{python}
+summ = json.load(open(os.path.join(WORK, '02_arthur_summary.json')))
+print(json.dumps(summ, indent=1))
+print('Used_Features:', summ['n_used_features'], '| Dataset S5 ranks 17,328 genes')
+json.dump({'n_used_features': summ['n_used_features'], 'script_runtime_min': round(runtime / 60, 2), 'cores': cfg.N_CORES},
+          open(os.path.join(WORK, '02_summary.json'), 'w'), indent=1)
+```

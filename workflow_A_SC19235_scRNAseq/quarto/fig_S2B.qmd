@@ -1,0 +1,29 @@
+---
+title: "Supp Fig 2B · Violin plots of Tnni3, Slfn9, Cdc20 and Hsd17b1 across all clusters"
+---
+
+Originally exported from the interactive viewer. The title gives the number of cells with expression > 0 among all 19,717 cells.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_S2B.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+genes <- utils::read.delim(file.path(DESIGN_DIR, "suppfig2B_genes.tsv"), stringsAsFactors = FALSE)$gene
+df <- inp$meta[, c("cellID", "clusterName")]
+cols <- tapply(inp$meta$clusterColor, inp$meta$clusterName, `[`, 1)
+lev <- unique(df$clusterName)   # x-axis order of the viewer = order of first appearance in the object
+```
+
+```{r plot}
+# As run: values are Seurat LogNormalize expression (natural log), as exported by the single-cell viewer.
+ps <- lapply(genes, function(g) plot_viewer_violin(df, g, as.numeric(inp$data[g, df$cellID]), cols, lev) + theme(legend.position = "none"))
+p <- patchwork::wrap_plots(ps, ncol = 1)
+save_fig(p, file.path(OUT_DIR, "SuppFig2B_violins.pdf"), width = 10, height = 14)
+num <- data.frame(gene = genes, n_expr = sapply(genes, function(g) sum(inp$data[g, ] > 0)), n_cells = ncol(inp$data))
+num$percent <- 100 * round(num$n_expr / num$n_cells, 3)
+write.table(num, file.path(OUT_DIR, "SuppFig2B_cells_expressing.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+num
+p
+```

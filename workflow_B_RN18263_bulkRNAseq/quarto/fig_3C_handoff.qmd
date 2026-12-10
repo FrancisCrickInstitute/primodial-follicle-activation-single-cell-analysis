@@ -1,0 +1,43 @@
+---
+title: "Fig 3C (input) · E18.5 DE table and gene selection for the 'p27-/- FC' column"
+---
+
+Fig 3C itself (heatmap of single-cell pseudobulk) is drawn in the single-cell workflow. This chapter writes the
+bulk RNA-seq inputs it needs: the full E18.5 DE table and the selected rows in the published order.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+df <- load_e185_de(REPRODUCE_PATH)
+```
+
+```{r selection}
+# Rule found to reproduce the published rows and order:
+#   up   = 25 genes with the largest logFC among padj < 0.05
+#   down = all genes with logFC < -1 and padj < 0.05 (23 genes)
+#   rows ordered by logFC, decreasing
+# As run: the selection uses padj < 0.05.
+# As run: the Fig 3C down block shows 18 rows; Gm12366, Gm42576, Gm37376, Slc2a4rg-ps and Hist2h2aa2
+#       are not shown (not in the single-cell gene set, or zero in all Gc_1-Gc_4 cells; see fig_3C.qmd).
+sel <- select_fig3c_genes(df, n_up = 25, lfc_down = -1, padj_cut = PADJ_CUT)
+published_up <- c("Slfn9","Tnni3","H2-Q10","Cdc6","Cdc20","Racgap1","Hsd17b1","Prc1","Plk1","Cdt1","Cep55","Fam83d",
+                  "Exo1","Chaf1b","Top2a","Rccd1","Pbk","Cdc25c","Aurkb","Tcf19","Ccnb1","Hist1h2ag","Gas2l3","Mcm3","Tk1")
+published_down <- c("Tbcel","Aard","Gm27000","Clec4n","Malat1","4930447C04Rik","Npr2","Il33","Lrfn1","Plp1","Hpca",
+                    "Abca8a","Mfap5","Mmd2","Lgals4","Rec8","Col6a5","Cdkn1b")
+cat("up block identical to published (genes and order):", identical(sel$gene[sel$block == "up"], published_up), "\n")
+dn <- unique(sel$gene[sel$block == "down"])
+cat("published down rows found, in order:", identical(dn[dn %in% published_down], published_down), "\n")
+cat("selected but not in published figure:", paste(setdiff(dn, published_down), collapse = ", "), "\n")
+sel$in_published_fig3C <- sel$gene %in% c(published_up, published_down)
+```
+
+```{r write}
+tag <- if (REPRODUCE_PATH == "recompute") "recompute" else "saved"
+de_out <- unique_genes(df)   # one row per gene
+de_out <- de_out[order(de_out$padj), c("gene", "gene_id", "logFC", "padj", "pvalue", "status", "stat", "lg2BaseMean")]
+names(de_out)[names(de_out) == "pvalue"] <- "p"
+write.table(de_out, file.path(OUT_DIR, paste0("Fig3C_input_E18.5_p27KO_vs_WT_DE_table.", tag, ".tsv")),
+            sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(sel[, c("row_order", "block", "gene", "gene_id", "logFC", "padj", "pvalue", "in_published_fig3C")],
+            file.path(OUT_DIR, paste0("Fig3C_input_gene_selection.", tag, ".tsv")), sep = "\t", quote = FALSE, row.names = FALSE)
+sel[, c("row_order", "block", "gene", "logFC", "padj", "in_published_fig3C")]
+```

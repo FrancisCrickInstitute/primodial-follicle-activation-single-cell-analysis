@@ -1,0 +1,31 @@
+---
+title: "Supp Fig 1C · Top 10 marker genes per Gc cluster, by timepoint (log2 row mean)"
+---
+
+As run in August 2023 (GC-subset marker report, heatmap `Top_10_Markers_Rel`). Genes: top 10 per cluster of the Gc_1–Gc_4 one-vs-rest DGE (step 05); values: average expression per cluster × timepoint, as log2(value / row mean).
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_S1C.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+lt <- if (REPRODUCE_PATH == "recompute") {
+  utils::read.delim(file.path(WORK_DIR, "05_gc_marker_long_table.tsv"), stringsAsFactors = FALSE)
+} else as.data.frame(readxl::read_excel(ORIGINAL_MARKER_TABLE))
+gene_list <- top_marker_list(lt, 10)
+```
+
+```{r plot}
+# As run: heatmap rows are the DGE marker genes of step 05 (top 10 per Gc cluster).
+avg <- gc_cluster_sample_average(inp$data, inp$meta)
+meta_cols <- data.frame(clusterName = factor(sub("_[^_]+$", "", colnames(avg)), levels = GC_MARKER_CLUSTERS),
+                        label = c(E185 = "E18.5", PD4 = "PND4", PD7 = "PND7")[sub(".*_", "", colnames(avg))])
+ht <- heatmap_rel(avg, gene_list, meta_cols)
+pad <- grid::unit(c(2, 2, 2, 12), "mm")   # bottom, left, top, right: room for the legend title
+grDevices::pdf(file.path(OUT_DIR, "SuppFig1C_top10_marker_heatmap.pdf"), width = 7, height = 9); ComplexHeatmap::draw(ht, padding = pad); grDevices::dev.off()
+grDevices::png(file.path(OUT_DIR, "SuppFig1C_top10_marker_heatmap.png"), width = 7, height = 9, units = "in", res = 150); ComplexHeatmap::draw(ht, padding = pad); grDevices::dev.off()
+vals <- log2_row_mean(avg[unique(unlist(gene_list)), ])
+write.table(data.frame(gene = rownames(vals), vals), file.path(OUT_DIR, "SuppFig1C_values_log2_row_mean.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+ht
+```

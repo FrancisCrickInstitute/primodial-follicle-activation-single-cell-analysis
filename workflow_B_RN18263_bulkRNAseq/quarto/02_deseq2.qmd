@@ -1,0 +1,105 @@
+---
+title: "02 · DESeq2, E18.5 p27-/- vs WT (comp_2), as run"
+---
+
+As run in 352B (2022-10-10) with R 4.0.3 and DESeq2 1.30.1 through `biologicSeqTools2::DGEanalysis`.
+Re-run here with the DESeq2 of the container (1.48.2), with `betaPrior = TRUE` set explicitly.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+suppressPackageStartupMessages(library(DESeq2))
+samples <- read.delim(SAMPLES_TSV, stringsAsFactors = FALSE, colClasses = "character")
+comps   <- read.delim(COMPARISONS_TSV, stringsAsFactors = FALSE, colClasses = "character")
+cmp <- comps[comps$comparisonID == COMPARISON, ]
+cmp
+counts <- as.matrix(read.delim(file.path(WORK_DIR, "01_rsem_expected_counts.tsv"), row.names = 1, check.names = FALSE))
+tpm_all <- as.matrix(read.delim(file.path(WORK_DIR, "01_rsem_tpm.tsv"), row.names = 1, check.names = FALSE))
+genes <- read_gene_table(GENE_TABLE_R89)
+```
+
+```{r deseq2}
+# As run: normalizeAllSamplesTogether = FALSE -> size factors and dispersions from the 8 E18.5 samples only.
+# As run: betaPrior = TRUE (the fold changes are shrunk by the DESeq2 prior; no lfcShrink).
+# As run: no count filter before DESeq(); genes with padj = NA are dropped afterwards.
+stopifnot(cmp$model == "~ condition", cmp$test == "Wald", cmp$normalizeAllSamplesTogether == "FALSE")
+fit <- run_deseq2_as_run(counts, samples, COMPARISON, model = cmp$model, test = cmp$test,
+                         beta_prior = as.logical(cmp$betaPrior), count_filter = COUNT_FILTER)
+fit$contrast; fit$samples
+res <- fit$res
+res$gene <- genes$mgi_symbol[match(res$gene_id, genes$ENSMUSG)]
+res$gene[is.na(res$gene)] <- res$gene_id[is.na(res$gene)]
+res$status <- deg_status(res$log2FoldChange, res$padj, PADJ_CUT)
+table(res$status)
+```
+
+```{r write}
+dir.create(file.path(WORK_DIR, "dge"), showWarnings = FALSE)
+out <- data.frame(gene_id = res$gene_id, gene = res$gene, baseMean = res$baseMean,
+                  lg2BaseMean = res$lg2BaseMean, logFC = res$log2FoldChange, lfcSE = res$lfcSE,
+                  stat = res$stat, pvalue = res$pvalue, padj = res$padj, lg10p = res$lg10p, status = res$status)
+fn <- file.path(WORK_DIR, "dge", paste0(COMPARISON, ".", CONTRAST_TAG, ".dge.tsv"))
+write.table(out, fn, sep = "\t", quote = FALSE, row.names = FALSE)
+norm <- counts(fit$dds, normalized = TRUE)
+write.table(data.frame(gene_id = rownames(norm), norm, check.names = FALSE),
+            file.path(WORK_DIR, "dge", paste0(COMPARISON, ".normalised_counts.tsv")), sep = "\t", quote = FALSE, row.names = FALSE)
+summ <- data.frame(comparison = CONTRAST_TAG, comparisonID = COMPARISON, model = cmp$model, test = cmp$test,
+                   betaPrior = BETA_PRIOR, normalizeAllSamplesTogether = FALSE, shrinkage = "betaPrior (DESeq2 normal prior)",
+                   genes_input = fit$n_input, genes_tested = fit$n_tested, genes_with_padj = nrow(out),
+                   up = sum(out$status == "up"), down = sum(out$status == "down"),
+                   up_lfc1 = sum(out$padj < 0.05 & out$logFC > 1), down_lfc1 = sum(out$padj < 0.05 & out$logFC < -1),
+                   DESeq2 = as.character(packageVersion("DESeq2")), R = as.character(getRversion()))
+write.table(summ, file.path(WORK_DIR, "dge", "dge_summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+jsonlite::write_json(list(comparison = CONTRAST_TAG, samples = fit$samples, contrast = fit$contrast,
+                          model = cmp$model, betaPrior = BETA_PRIOR, count_filter = COUNT_FILTER),
+                     file.path(WORK_DIR, "dge", "deseq2_parameters.json"), auto_unbox = TRUE, pretty = TRUE)
+writeLines(capture.output(sessionInfo()), file.path(WORK_DIR, "dge", "deseq2_sessionInfo.txt"))
+t(summ)
+```
+
+The published numbers (896 up / 520 down) and Fig 3B come from the bioLOGIC result table, not from the full DESeq2 output.
+That table only holds genes with mean TPM > 1 over all 22 libraries, and repeats a gene once per human orthologue.
+DESeq2 itself (and its multiple-testing correction) ran on all 51,912 genes.
+
+```{r asrun-table}
+# As run: reporting universe = mean TPM (22 libraries) > 1; rows duplicated per HGNC orthologue
+rep_tab <- asrun_report_rows(out, tpm_all, GENE_TABLE_R89)
+cat("universe (mean TPM > 1):", length(attr(rep_tab, "universe")), " rows with padj:", nrow(rep_tab),
+    " unique genes:", length(unique(rep_tab$gene_id)), "\n")
+cat("rows   up/down:", sum(rep_tab$status == "up"), "/", sum(rep_tab$status == "down"), "\n")
+u <- rep_tab[!duplicated(rep_tab$gene_id), ]
+cat("genes  up/down:", sum(u$status == "up"), "/", sum(u$status == "down"), "\n")
+write.table(rep_tab, file.path(WORK_DIR, "dge", paste0(COMPARISON, ".", CONTRAST_TAG, ".asrun_table.tsv")),
+            sep = "\t", quote = FALSE, row.names = FALSE)
+```
+
+```{r compare-with-saved}
+# Quantitative comparison with the saved 2022 table (comp_2 columns of rll352B.result.table.txt)
+rt <- read.delim(DGE_RESULT_TABLE, check.names = FALSE, stringsAsFactors = FALSE)
+sv <- data.frame(gene_id = rt$ENSMUSG, logFC = rt[[paste0("logFC_", CONTRAST_TAG)]],
+                 padj = rt[[paste0("padj_", CONTRAST_TAG)]], lg2BaseMean = rt[[paste0("lg2BaseMean_", CONTRAST_TAG)]])
+sv <- sv[!(sv$logFC == 0 & sv$padj == 0), ]          # zero-filled rows = not tested in comp_2
+sv <- sv[!duplicated(sv$gene_id), ]
+m <- merge(sv, out, by = "gene_id", suffixes = c("_saved", "_recomp"))
+st_saved <- deg_status(sv$logFC, sv$padj); names(st_saved) <- sv$gene_id
+cmpres <- data.frame(
+  genes_saved = nrow(sv), genes_recomp = nrow(out), genes_common = nrow(m),
+  pearson_logFC = cor(m$logFC_saved, m$logFC_recomp),
+  max_abs_dlogFC = max(abs(m$logFC_saved - m$logFC_recomp)),
+  pearson_log10padj = cor(log10(m$padj_saved), log10(m$padj_recomp)),
+  max_abs_dlog10padj = max(abs(log10(m$padj_saved) - log10(m$padj_recomp))),
+  max_abs_dlg2BaseMean = max(abs(m$lg2BaseMean_saved - m$lg2BaseMean_recomp)),
+  up_saved = sum(st_saved == "up"), down_saved = sum(st_saved == "down"),
+  up_recomp = sum(out$status == "up"), down_recomp = sum(out$status == "down"),
+  up_overlap = length(intersect(names(st_saved)[st_saved == "up"], out$gene_id[out$status == "up"])),
+  down_overlap = length(intersect(names(st_saved)[st_saved == "down"], out$gene_id[out$status == "down"])))
+cmpres$universe_rows_saved <- nrow(rt); cmpres$universe_genes_saved <- length(unique(rt$ENSMUSG))
+cmpres$universe_genes_recomp <- length(attr(rep_tab, "universe"))
+cmpres$universe_identical <- setequal(unique(rt$ENSMUSG), attr(rep_tab, "universe"))
+st_rows_saved <- deg_status(rt[[paste0("logFC_", CONTRAST_TAG)]], rt[[paste0("padj_", CONTRAST_TAG)]])
+st_rows_saved[rt[[paste0("logFC_", CONTRAST_TAG)]] == 0] <- "ns"
+cmpres$rows_up_saved <- sum(st_rows_saved == "up"); cmpres$rows_down_saved <- sum(st_rows_saved == "down")
+cmpres$rows_up_recomp <- sum(rep_tab$status == "up"); cmpres$rows_down_recomp <- sum(rep_tab$status == "down")
+write.table(cmpres, file.path(WORK_DIR, "dge", "compare_recompute_vs_saved.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+t(cmpres)
+out[out$gene %in% c("Tnni3", "Cdkn1b", "Cdc20", "Slfn9"), c("gene", "logFC", "padj", "pvalue")]
+```

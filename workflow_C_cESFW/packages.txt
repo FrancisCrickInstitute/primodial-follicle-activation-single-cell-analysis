@@ -1,0 +1,16 @@
+# workflow_C_cESFW - python packages (venv inside the r450.python310.ubuntu.22.04 image; see ../env/requirements_python.txt)
+cESFW        git+https://github.com/aradley/cESFW.git@2a0efa63413ea096a197f7212ae4eae752c9a38b
+numpy        1.26.4
+pandas       2.2.3
+scipy        1.13.1
+scikit-learn 1.5.2
+umap-learn   0.5.7
+numba        0.60.0
+pynndescent  0.5.13
+matplotlib   3.9.4
+h5py         3.12.1
+multiprocess 0.70.14
+p_tqdm       1.4.0
+pypdfium2    4.30.0   # only for py/extract_dataset_s5.py
+plotly       5.18.0   # imported by arthur_radley/cESFW_feature_selection_workflow.py (colour list only)
+# from the image: python 3.10.0, jupyter/nbconvert 7.17.1, ipykernel 7.3.0, rpy2 3.6.7 (optional)

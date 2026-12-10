@@ -1,0 +1,10 @@
+comparison	comparisonID	test	type	model	reducedModel	normalizeAllSamplesTogether	betaPrior	used_for
+p27NULL_E135OC_vs_WT_E135OC	comp_1	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+p27NULL_E185OC_vs_WT_E185OC	comp_2	Wald	DGE	~ condition		FALSE	TRUE	Fig 3B, Fig 3C (p27-/- FC), Supp 2A
+p27null_PND8_vs_WT_PND8	comp_3	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+p27NULL_E185OC_vs_p27NULL_E135OC	comp_4	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+p27null_PND8_vs_p27NULL_E185OC	comp_5	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+WT_E185OC_vs_WT_E135OC	comp_6	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+WT_PND8_vs_WT_E185OC	comp_7	Wald	DGE	~ condition		FALSE	TRUE	not used in the paper
+p27NULL_vs_WT	comp_8	Wald	DGE	~ f_Timepoint + condition		FALSE	FALSE	not used in the paper
+LRT_Timepoint	LRT_Timepoint	LRT	LRT	~ f_Genotype + condition	~ f_Genotype	FALSE		not used in the paper

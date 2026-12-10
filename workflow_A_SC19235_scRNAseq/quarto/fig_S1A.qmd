@@ -1,0 +1,26 @@
+---
+title: "Supp Fig 1A · Feature UMAPs of cluster marker genes"
+---
+
+Originally exported gene by gene from the interactive viewer (log-normalised expression, grey to purple). The red dashed outlines and the cell-type boxes were added by hand.
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_S1A.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+genes <- utils::read.delim(file.path(DESIGN_DIR, "suppfig1A_genes.tsv"), stringsAsFactors = FALSE)
+df <- data.frame(inp$meta[, "cellID", drop = FALSE], inp$umap)
+```
+
+```{r plot}
+ps <- lapply(seq_len(nrow(genes)), function(i) {
+  g <- genes$gene[i]
+  plot_feature_umap(df, g, as.numeric(inp$data[g, df$cellID])) + labs(subtitle = genes$group[i]) +
+    theme(plot.subtitle = element_text(hjust = 0.5, size = 7))
+})
+p <- patchwork::wrap_plots(ps, ncol = 4)
+save_fig(p, file.path(OUT_DIR, "SuppFig1A_feature_umaps.pdf"), width = 14, height = 14)
+p
+```

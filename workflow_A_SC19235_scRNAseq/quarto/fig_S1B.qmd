@@ -1,0 +1,42 @@
+---
+title: "Supp Fig 1B · Granulosa sub-cluster UMAP by timepoint and by cell-cycle phase"
+---
+
+The sub-cluster UMAP is the embedding of the 2022 granulosa sub-clustering (Gc_1–Gc_5, 7,701 cells; step 04). The small panel is the full UMAP; the dashed outline marks the sub-clustered cells (drawn by hand in the published figure, here as the convex hull).
+
+Run standalone (from the workflow folder): `OUT_DIR=/path/to/out REPRODUCE_PATH=saved_intermediate quarto render quarto/fig_S1B.qmd`.
+PDFs (and PNG copies) are written to `OUT_DIR`.
+
+```{r setup}
+source("config.R"); source("R/functions.R")
+inp <- main_inputs()
+full <- data.frame(inp$meta[, c("cellID", "sampleName", "Phase")], inp$umap)
+if (REPRODUCE_PATH == "recompute") {
+  sub <- readRDS(file.path(WORK_DIR, "04_subcluster_light.rds"))
+} else {
+  o <- load_seurat(ORIGINAL_SUBCLUSTER_OBJECT)
+  um <- o@reductions$umap@cell.embeddings; colnames(um) <- c("subUMAP_1", "subUMAP_2")
+  sub <- data.frame(cellID = rownames(o@meta.data), sampleID = o$sampleID, Phase = o$Phase, um)
+  rm(o); invisible(gc())
+}
+sub$timepoint <- sub("subC$", "", sub$sampleID)
+full$timepoint <- full$sampleName
+des <- read_design()
+tp_cols <- setNames(des$samples$sampleColor, des$samples$sampleName)
+ph_cols <- c(G1 = "#F8766D", G2M = "#00BA38", S = "#619CFF")
+```
+
+```{r plot}
+# As run: the sub-clustering contains the five Gc clusters only (not Ep_1).
+# As run: the phase of the sub-cluster panel comes from the sub-clustering run; the full-UMAP phase from the main object.
+hl <- full$cellID %in% sub$cellID
+set.seed(RANDOM_SEED)
+full <- full[sample(nrow(full)), ]; sub <- sub[sample(nrow(sub)), ]   # random drawing order, so no timepoint hides another
+hl <- full$cellID %in% sub$cellID
+p1 <- plot_subcluster_with_inset(full, sub, "timepoint", tp_cols, "", hl) + patchwork::plot_annotation(title = "Subcluster UMAP coloured by timepoint")
+p2 <- plot_subcluster_with_inset(full, sub, "Phase", ph_cols, "", hl) + patchwork::plot_annotation(title = "Subcluster UMAP coloured by cell cycle phase")
+p <- patchwork::wrap_elements(p1) / patchwork::wrap_elements(p2)
+save_fig(p, file.path(OUT_DIR, "SuppFig1B_subcluster_umaps.pdf"), width = 10, height = 8)
+write.table(table(timepoint = sub$timepoint, Phase = sub$Phase), file.path(OUT_DIR, "SuppFig1B_phase_by_timepoint.tsv"), sep = "\t", quote = FALSE)
+p
+```
